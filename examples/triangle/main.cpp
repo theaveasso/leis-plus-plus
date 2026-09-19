@@ -1,18 +1,20 @@
-#include <cstdlib>
 #include <leis/leis.hpp>
+#include <leis_window/window.hpp>
+
+#include <stdlib.h>
+
+namespace wnd = leis::window;
 
 int main()
 {
-    leis::log::init();
+    wnd::Window* window = wnd::create();
+    if (!window)
+        return EXIT_FAILURE;
 
-    leis::Window* window = leis::createWindow("triangle", 1280, 720);
-
-    while (!leis::windowShouldClose(window))
+    while (wnd::pump(window))
     {
-        leis::windowPollEvents(window);
     }
 
-    leis::destroyWindow(window);
-    leis::log::shutdown();
+    wnd::destroy(window);
     return EXIT_SUCCESS;
 }
