@@ -9,7 +9,8 @@ set(CMAKE_CXX_EXTENSIONS OFF)
 list(APPEND CMAKE_MODULE_PATH "${CMAKE_CURRENT_SOURCE_DIR}/cmake")
 include(LeisCompiler)
 
-option(LEIS_BUILD_EXAMPLES "Build Leis examples" ON)
+option(LEIS_BUILD_EXAMPLES "Build Leis examples"  ON)
+option(LEIS_BUILD_WINDOW   "Build Leis window"    ON)
 
 set(CMAKE_RUNTIME_OUTPUT_DIRECTORY "${CMAKE_BINARY_DIR}/bin")
 set(CMAKE_LIBRARY_OUTPUT_DIRECTORY "${CMAKE_BINARY_DIR}/bin")
@@ -19,6 +20,9 @@ find_package(Vulkan REQUIRED)
 
 add_subdirectory(leis)
 
-if (LEIS_BUILD_EXAMPLES)
+if(LEIS_BUILD_EXAMPLES)
   add_subdirectory(example/sandbox)
+endif()
+if (LEIS_BUILD_WINDOW)
+  add_subdirectory(platform)
 endif()

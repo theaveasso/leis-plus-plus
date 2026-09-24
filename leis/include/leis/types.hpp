@@ -1,1 +1,34 @@
 #pragma once
+
+#include <limits.h>
+#include <stddef.h>
+
+typedef signed char int8;
+typedef unsigned char uint8;
+typedef short int16;
+typedef unsigned short uint16;
+typedef int int32;
+typedef unsigned int uint32;
+typedef long long int64;
+typedef unsigned long long uint64;
+typedef unsigned char byte;
+typedef uint64 uintptr;
+
+static_assert(CHAR_BIT == 8 && sizeof(int8) == 1 && sizeof(uint8) == 1);
+static_assert(sizeof(int16) == 2 && sizeof(uint16) == 2 && sizeof(int32) == 4 && sizeof(uint32) == 4);
+static_assert(sizeof(int64) == 8 && sizeof(uint64) == 8 && sizeof(void*) == 8 && sizeof(size_t) == 8);
+
+namespace leis {
+    using ::byte;
+    using ::int16;
+    using ::int32;
+    using ::int64;
+    using ::int8;
+    using ::size_t;
+    using ::uint16;
+    using ::uint32;
+    using ::uint64;
+    using ::uint8;
+    using ::uintptr;
+    inline constexpr size_t maximum_alignment = alignof(long double);
+} // namespace leis
