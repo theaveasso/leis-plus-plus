@@ -2,7 +2,7 @@
   "version": 6,
   "configurePresets": [
     {
-      "name": "base",
+      "name": "cl-base",
       "hidden": true,
       "generator": "Ninja",
       "binaryDir": "${sourceDir}/build/${presetName}",
@@ -10,30 +10,28 @@
         "CMAKE_C_COMPILER": "clang-cl",
         "CMAKE_CXX_COMPILER": "clang-cl",
         "CMAKE_EXPORT_COMPILE_COMMANDS": "ON",
-        "VCPKG_MANIFEST_MODE": "ON",
-        "CMAKE_TOOLCHAIN_FILE": "${sourceDir}/external/vcpkg/scripts/buildsystems/vcpkg.cmake"
       }
     },
     {
-      "name": "debug",
+      "name": "cl-debug",
       "displayName": "Debug (clang-cl / Ninja)",
-      "inherits": "base",
+      "inherits": "cl-base",
       "cacheVariables": {
         "CMAKE_BUILD_TYPE": "Debug"
       }
     },
     {
-      "name": "relwithdebinfo",
+      "name": "cl-relwithdebinfo",
       "displayName": "RelWithDebInfo (clang-cl / Ninja)",
-      "inherits": "base",
+      "inherits": "cl-base",
       "cacheVariables": {
         "CMAKE_BUILD_TYPE": "RelWithDebInfo"
       }
     },
     {
-      "name": "release",
+      "name": "cl-release",
       "displayName": "Release (clang-cl / Ninja)",
-      "inherits": "base",
+      "inherits": "cl-base",
       "cacheVariables": {
         "CMAKE_BUILD_TYPE": "Release"
       }
@@ -41,16 +39,16 @@
   ],
   "buildPresets": [
     {
-      "name": "debug",
-      "configurePreset": "debug"
+      "name": "cl-debug",
+      "configurePreset": "cl-debug"
     },
     {
-      "name": "relwithdebinfo",
-      "configurePreset": "relwithdebinfo"
+      "name": "cl-relwithdebinfo",
+      "configurePreset": "cl-relwithdebinfo"
     },
     {
-      "name": "release",
-      "configurePreset": "release"
+      "name": "cl-release",
+      "configurePreset": "cl-release"
     }
   ]
 }
