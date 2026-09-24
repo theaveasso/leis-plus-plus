@@ -35,7 +35,6 @@
     "**/Thumbs.db",
     "**/.classpath",
     "**/.settings",
-    "**/external/vcpkg",
     "**/.cache"
   ],
   "file_types": {

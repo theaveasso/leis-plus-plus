@@ -1,34 +1,16 @@
 [
   {
-    "label": "triangle (debug)",
-    "adapter": "CodeLLDB",
-    "request": "launch",
-    "build": {
-      "command": "cmake",
-      "args": ["--build", "--preset", "debug"],
-      "cwd": "$ZED_WORKTREE_ROOT"
-    },
-    "program": "$ZED_WORKTREE_ROOT/build/debug/bin/leis_triangle.exe",
-    "cwd": "$ZED_WORKTREE_ROOT/build/debug/bin",
-    "args": [],
-    "stopOnEntry": false
-  },
-  {
-    "label": "triangle (relwithdebinfo)",
-    "adapter": "CodeLLDB",
-    "request": "launch",
-    "build": {
-      "command": "cmake",
-      "args": ["--build", "--preset", "relwithdebinfo"],
-      "cwd": "$ZED_WORKTREE_ROOT"
-    },
-    "program": "$ZED_WORKTREE_ROOT/build/relwithdebinfo/bin/leis_triangle.exe",
-    "cwd": "$ZED_WORKTREE_ROOT/build/relwithdebinfo/bin"
-  },
-  {
-    "label": "attach to running triangle",
-    "adapter": "CodeLLDB",
-    "request": "attach",
-    "program": "$ZED_WORKTREE_ROOT/build/debug/bin/leis_triangle.exe"
+     "label": "sandbox (debug)",
+     "adapter": "CodeLLDB",
+     "request": "launch",
+     "build": {
+       "command": "cmake",
+       "args": ["--build", "--preset", "clang-debug"],
+       "cwd": "$ZED_WORKTREE_ROOT"
+     },
+     "program": "$ZED_WORKTREE_ROOT/build/clang-debug/bin/leis_sandbox.exe",
+     "cwd": "$ZED_WORKTREE_ROOT/build/clang-debug/bin",
+     "args": [],
+     "stopOnEntry": false
   }
 ]
