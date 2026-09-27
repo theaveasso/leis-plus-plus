@@ -52,6 +52,29 @@ namespace leis {
         DISCARD,
     };
 
+    enum class BlenOp : uint8
+    {
+        ADD,
+        SUBTRACT,
+        REVERSE_SUBTRACT,
+        MINIMUM,
+        MAXIMUM,
+    };
+
+    enum class BlendFactor : uint8
+    {
+        ZERO,
+        ONE,
+        SOURCE_COLOR,
+        ONE_MINUS_SOURCE_COLOR,
+        DESTINATION_COLOR,
+        ONE_MINUS_DESTINATION_COLOR,
+        SOURCE_ALPHA,
+        ONE_MINUS_SOURCE_ALPHA,
+        ONE_MINUS_DESTINATION_ALPHA,
+        SOURCE_ALPHA_SATURATE,
+    };
+
     struct DeviceInit
     {
         Device* device = nullptr;
@@ -105,10 +128,41 @@ namespace leis {
         Span<const ColorAttachment> colors = {};
     };
 
+    struct BlendComponentState
+    {
+        BlendFactor src = BlendFactor::ONE;
+        BlendFactor dst = BlendFactor::ZERO;
+        BlenOp op = BlenOp::ADD;
+    };
+
+    struct BlendState
+    {
+        bool enabled = false;
+        BlendComponentState color = {};
+        BlendComponentState alpha = {};
+    };
+
+    struct ColorTargetDesc
+    {
+        Format format = Format::UNDEFINED;
+        BlendState blend = {};
+        uint32 writeMask = 0xf;
+    };
+
+    struct GraphicsPSODesc
+    {
+        Span<const uint32> vertexSpirv = {};
+        Span<const uint32> fragmentSpirv = {};
+        Span<const ColorTargetDesc> colorTargets = {};
+    };
+
     [[nodiscard]] DeviceInit createDevice(const DeviceDesc& desc = {});
     void destroyDevice(Device* device);
     [[nodiscard]] const DeviceCaps& getDeviceCaps(const Device* device);
     [[nodiscard]] bool supportsTextureFormat(const Device* device, Format format, TextureUsage usage);
+
+    [[nodiscard]] PSO* createGraphicsPSO(Device* device, const GraphicsPSODesc& desc);
+    void destroyPSO(PSO* pso);
 
     void waitIdle(Device* device);
 
@@ -119,5 +173,7 @@ namespace leis {
 
     void beginRendering(CommandBuffer* cmd, const RenderingDesc& desc);
     void endRendering(CommandBuffer* cmd);
+    void bindPSO(CommandBuffer* cmd, const PSO* pso);
+    void draw(CommandBuffer* cmd, uint32 vertexCount, uint32 instanceCount, uint32 firstVertex = 0, uint32 firstInstance = 0);
 
 } // namespace leis

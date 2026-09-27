@@ -24,7 +24,8 @@ namespace leis {
         constexpr uint32 kCommandBufferCount = 4;
         constexpr uint32 kFormatCount = static_cast<uint32>(Format::UNDEFINED);
 
-        constexpr const char* kRequiredDeviceExtensions[2] = {
+        constexpr const char* kRequiredDeviceExtensions[3] = {
+            VK_EXT_DESCRIPTOR_HEAP_EXTENSION_NAME,
             VK_KHR_SWAPCHAIN_EXTENSION_NAME,
             VK_KHR_SWAPCHAIN_MAINTENANCE_1_EXTENSION_NAME,
         };
@@ -50,6 +51,7 @@ namespace leis {
             VkPhysicalDeviceVulkan13Features vulkan13 = { .sType = VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_VULKAN_1_3_FEATURES };
             VkPhysicalDeviceVulkan14Features vulkan14 = { .sType = VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_VULKAN_1_4_FEATURES };
             VkPhysicalDeviceSwapchainMaintenance1FeaturesKHR swapchainMaintenance1 = { .sType = VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_SWAPCHAIN_MAINTENANCE_1_FEATURES_KHR };
+            VkPhysicalDeviceDescriptorHeapFeaturesEXT descriptorHeap = { .sType = VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_DESCRIPTOR_HEAP_FEATURES_EXT };
 
             void link()
             {
@@ -58,7 +60,8 @@ namespace leis {
                 vulkan12.pNext = &vulkan13;
                 vulkan13.pNext = &vulkan14;
                 vulkan14.pNext = &swapchainMaintenance1;
-                swapchainMaintenance1.pNext = nullptr;
+                swapchainMaintenance1.pNext = &descriptorHeap;
+                descriptorHeap.pNext = nullptr;
             }
 
             FeatureChain() = default;
@@ -138,10 +141,13 @@ namespace leis {
                 const char* name;
             };
             const RequiredFeature requiredFeatures[] = {
+                { .supported = features.vulkan11.shaderDrawParameters, .name = "shaderDrawParameters" },
                 { .supported = features.vulkan12.timelineSemaphore, .name = "timelineSemaphore" },
                 { .supported = features.vulkan13.synchronization2, .name = "synchronization2" },
                 { .supported = features.vulkan13.dynamicRendering, .name = "dynamicRendering" },
+                { .supported = features.vulkan14.maintenance5, .name = "maintenance5" },
                 { .supported = features.swapchainMaintenance1.swapchainMaintenance1, .name = "swapchainMaintenance1" },
+                { .supported = features.descriptorHeap.descriptorHeap, .name = "descriptorHeap" },
             };
             for (const RequiredFeature& feature : requiredFeatures)
                 if (!feature.supported)
@@ -185,6 +191,11 @@ namespace leis {
             case Format::UNDEFINED: return VK_FORMAT_UNDEFINED;
             }
             return VK_FORMAT_UNDEFINED;
+        }
+
+        constexpr VkBlendFactor toVk(BlendFactor factor)
+        {
+            return factor == BlendFactor::SOURCE_ALPHA_SATURATE ? VK_BLEND_FACTOR_SRC_ALPHA_SATURATE : static_cast<VkBlendFactor>(factor);
         }
 
         void transitionImage(VkCommandBuffer cmd, VkImage image, VkImageAspectFlags aspect, VkImageLayout oldLayout, VkImageLayout newLayout)
@@ -254,6 +265,13 @@ namespace leis {
         uint32 imageIndex;
         bool acquired;
         bool imageInGeneral;
+    };
+
+    struct PSO
+    {
+        Device* device = nullptr;
+        VkPipeline handle = VK_NULL_HANDLE;
+        VkPipelineBindPoint bindPoint = VK_PIPELINE_BIND_POINT_MAX_ENUM;
     };
 
     struct Device
@@ -543,10 +561,13 @@ namespace leis {
 
         FeatureChain features;
         features.link();
+        features.vulkan11.shaderDrawParameters = VK_TRUE;
         features.vulkan12.timelineSemaphore = VK_TRUE;
         features.vulkan13.synchronization2 = VK_TRUE;
         features.vulkan13.dynamicRendering = VK_TRUE;
+        features.vulkan14.maintenance5 = VK_TRUE;
         features.swapchainMaintenance1.swapchainMaintenance1 = VK_TRUE;
+        features.descriptorHeap.descriptorHeap = VK_TRUE;
 
         const float queuePriority = 1.0f;
         VkDeviceQueueCreateInfo queueInfo = {};
@@ -625,6 +646,127 @@ namespace leis {
         delete device;
     }
 
+    PSO* createGraphicsPSO(Device* device, const GraphicsPSODesc& desc)
+    {
+        assert(desc.colorTargets.size > 0 && desc.colorTargets.size <= kMaxColorAttachment);
+
+        VkShaderModuleCreateInfo vertModuleInfo = {};
+        vertModuleInfo.sType = VK_STRUCTURE_TYPE_SHADER_MODULE_CREATE_INFO;
+        vertModuleInfo.codeSize = desc.vertexSpirv.size * sizeof(uint32);
+        vertModuleInfo.pCode = desc.vertexSpirv.data;
+        VkShaderModuleCreateInfo fragModuleInfo = {};
+        fragModuleInfo.sType = VK_STRUCTURE_TYPE_SHADER_MODULE_CREATE_INFO;
+        fragModuleInfo.codeSize = desc.fragmentSpirv.size * sizeof(uint32);
+        fragModuleInfo.pCode = desc.fragmentSpirv.data;
+        VkPipelineShaderStageCreateInfo stageInfo[2] = {};
+        stageInfo[0].sType = VK_STRUCTURE_TYPE_PIPELINE_SHADER_STAGE_CREATE_INFO;
+        stageInfo[0].pNext = &vertModuleInfo;
+        stageInfo[0].stage = VK_SHADER_STAGE_VERTEX_BIT;
+        stageInfo[0].pName = "vertexMain";
+        stageInfo[1].sType = VK_STRUCTURE_TYPE_PIPELINE_SHADER_STAGE_CREATE_INFO;
+        stageInfo[1].pNext = &fragModuleInfo;
+        stageInfo[1].stage = VK_SHADER_STAGE_FRAGMENT_BIT;
+        stageInfo[1].pName = "fragmentMain";
+
+        VkPipelineVertexInputStateCreateInfo vertexInputInfo = {};
+        vertexInputInfo.sType = VK_STRUCTURE_TYPE_PIPELINE_VERTEX_INPUT_STATE_CREATE_INFO;
+
+        VkPipelineInputAssemblyStateCreateInfo inputAssemblyInfo = {};
+        inputAssemblyInfo.sType = VK_STRUCTURE_TYPE_PIPELINE_INPUT_ASSEMBLY_STATE_CREATE_INFO;
+        inputAssemblyInfo.topology = VK_PRIMITIVE_TOPOLOGY_TRIANGLE_LIST;
+
+        VkPipelineViewportStateCreateInfo viewportInfo = {};
+        viewportInfo.sType = VK_STRUCTURE_TYPE_PIPELINE_VIEWPORT_STATE_CREATE_INFO;
+
+        VkPipelineRasterizationStateCreateInfo rasterizationInfo = {};
+        rasterizationInfo.sType = VK_STRUCTURE_TYPE_PIPELINE_RASTERIZATION_STATE_CREATE_INFO;
+        rasterizationInfo.polygonMode = VK_POLYGON_MODE_FILL;
+        rasterizationInfo.cullMode = VK_CULL_MODE_NONE;
+        rasterizationInfo.frontFace = VK_FRONT_FACE_COUNTER_CLOCKWISE;
+        rasterizationInfo.lineWidth = 1.0f;
+
+        VkPipelineMultisampleStateCreateInfo multisampleInfo = {};
+        multisampleInfo.sType = VK_STRUCTURE_TYPE_PIPELINE_MULTISAMPLE_STATE_CREATE_INFO;
+        multisampleInfo.rasterizationSamples = VK_SAMPLE_COUNT_1_BIT;
+
+        VkPipelineColorBlendAttachmentState blendAttachments[kMaxColorAttachment] = {};
+        VkFormat colorFormats[kMaxColorAttachment] = {};
+        for (size_t i = 0; i < desc.colorTargets.size; ++i)
+        {
+            const ColorTargetDesc& target = desc.colorTargets.data[i];
+            VkPipelineColorBlendAttachmentState& blendAttachment = blendAttachments[i];
+            blendAttachment.blendEnable = target.blend.enabled ? VK_TRUE : VK_FALSE;
+            blendAttachment.srcColorBlendFactor = toVk(target.blend.color.src);
+            blendAttachment.dstColorBlendFactor = toVk(target.blend.color.dst);
+            blendAttachment.colorBlendOp = static_cast<VkBlendOp>(target.blend.color.op);
+            blendAttachment.srcAlphaBlendFactor = toVk(target.blend.alpha.src);
+            blendAttachment.dstAlphaBlendFactor = toVk(target.blend.color.dst);
+            blendAttachment.alphaBlendOp = static_cast<VkBlendOp>(target.blend.alpha.op);
+            blendAttachment.colorWriteMask = target.writeMask;
+            colorFormats[i] = toVk(target.format);
+        }
+        VkPipelineColorBlendStateCreateInfo colorBlendInfo = {};
+        colorBlendInfo.sType = VK_STRUCTURE_TYPE_PIPELINE_COLOR_BLEND_STATE_CREATE_INFO;
+        colorBlendInfo.attachmentCount = static_cast<uint32>(desc.colorTargets.size);
+        colorBlendInfo.pAttachments = blendAttachments;
+
+        VkPipelineDepthStencilStateCreateInfo depthStencilInfo = {};
+        depthStencilInfo.sType = VK_STRUCTURE_TYPE_PIPELINE_DEPTH_STENCIL_STATE_CREATE_INFO;
+
+        VkDynamicState dynamicStates[2] = {};
+        dynamicStates[0] = VK_DYNAMIC_STATE_VIEWPORT_WITH_COUNT;
+        dynamicStates[1] = VK_DYNAMIC_STATE_SCISSOR_WITH_COUNT;
+
+        VkPipelineDynamicStateCreateInfo dynamicInfo = {};
+        dynamicInfo.sType = VK_STRUCTURE_TYPE_PIPELINE_DYNAMIC_STATE_CREATE_INFO;
+        dynamicInfo.dynamicStateCount = 2;
+        dynamicInfo.pDynamicStates = dynamicStates;
+
+        VkPipelineRenderingCreateInfo renderingInfo = {};
+        renderingInfo.sType = VK_STRUCTURE_TYPE_PIPELINE_RENDERING_CREATE_INFO;
+        renderingInfo.colorAttachmentCount = static_cast<uint32>(desc.colorTargets.size);
+        renderingInfo.pColorAttachmentFormats = colorFormats;
+
+        VkPipelineCreateFlags2CreateInfo flagInfo = {};
+        flagInfo.sType = VK_STRUCTURE_TYPE_PIPELINE_CREATE_FLAGS_2_CREATE_INFO;
+        flagInfo.pNext = &renderingInfo;
+        flagInfo.flags = VK_PIPELINE_CREATE_2_DESCRIPTOR_HEAP_BIT_EXT;
+
+        VkGraphicsPipelineCreateInfo pipelineInfo = {};
+        pipelineInfo.sType = VK_STRUCTURE_TYPE_GRAPHICS_PIPELINE_CREATE_INFO;
+        pipelineInfo.pNext = &flagInfo;
+        pipelineInfo.stageCount = 2;
+        pipelineInfo.pStages = stageInfo;
+        pipelineInfo.pVertexInputState = &vertexInputInfo;
+        pipelineInfo.pInputAssemblyState = &inputAssemblyInfo;
+        pipelineInfo.pViewportState = &viewportInfo;
+        pipelineInfo.pRasterizationState = &rasterizationInfo;
+        pipelineInfo.pMultisampleState = &multisampleInfo;
+        pipelineInfo.pDepthStencilState = &depthStencilInfo;
+        pipelineInfo.pColorBlendState = &colorBlendInfo;
+        pipelineInfo.pDynamicState = &dynamicInfo;
+        pipelineInfo.basePipelineIndex = -1;
+
+        VkPipeline handle = VK_NULL_HANDLE;
+        const VkResult result = vkCreateGraphicsPipelines(device->device, nullptr, 1, &pipelineInfo, nullptr, &handle);
+        if (result != VK_SUCCESS)
+        {
+            fprintf(stderr, "createGraphicsPSO: vkCreateGraphicsPipelines faild\n");
+            return nullptr;
+        }
+
+        PSO* pso = new PSO{};
+        pso->device = device;
+        pso->handle = handle;
+        pso->bindPoint = VK_PIPELINE_BIND_POINT_GRAPHICS;
+        return pso;
+    }
+
+    void destroyPSO(PSO* pso)
+    {
+        vkDestroyPipeline(pso->device->device, pso->handle, nullptr);
+    }
+
     const DeviceCaps& getDeviceCaps(const Device* device)
     {
         return device->caps;
@@ -646,9 +788,8 @@ namespace leis {
 
     SwapchainFrame acquire(Device* device)
     {
-        assert(!device->swapchain.acquired && device->activeCommandBuffer == 0);
-
         Swapchain& swapchain = device->swapchain;
+        assert(!swapchain.acquired && device->activeCommandBuffer == 0);
 
         VkSurfaceCapabilitiesKHR capabilities = {};
         assertVk(vkGetPhysicalDeviceSurfaceCapabilitiesKHR(device->physicalDevice, device->surface, &capabilities));
@@ -813,10 +954,26 @@ namespace leis {
         viewport.height = static_cast<float>(area->height);
         viewport.maxDepth = 1.0f;
         vkCmdSetViewportWithCount(cmd->handle, 1, &viewport);
+
+        VkRect2D scissor = {};
+        scissor.offset = { .x = 0, .y = 0 };
+        scissor.extent = { .width = area->width, .height = area->height };
+        vkCmdSetScissorWithCount(cmd->handle, 1, &scissor);
     }
 
     void endRendering(CommandBuffer* cmd)
     {
         vkCmdEndRendering(cmd->handle);
     }
+
+    void bindPSO(CommandBuffer* cmd, const PSO* pso)
+    {
+        vkCmdBindPipeline(cmd->handle, pso->bindPoint, pso->handle);
+    }
+
+    void draw(CommandBuffer* cmd, uint32 vertexCount, uint32 instanceCount, uint32 firstVertex, uint32 firstInstance)
+    {
+        vkCmdDraw(cmd->handle, vertexCount, instanceCount, firstVertex, firstInstance);
+    }
+
 } // namespace leis

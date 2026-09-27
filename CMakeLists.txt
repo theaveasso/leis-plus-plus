@@ -8,6 +8,7 @@ set(CMAKE_CXX_EXTENSIONS OFF)
 
 list(APPEND CMAKE_MODULE_PATH "${CMAKE_CURRENT_SOURCE_DIR}/cmake")
 include(LeisCompiler)
+include(LeisShaders)
 
 option(LEIS_BUILD_EXAMPLES "Build Leis examples"  ON)
 option(LEIS_BUILD_WINDOW   "Build Leis window"    ON)
