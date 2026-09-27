@@ -8,6 +8,7 @@ set(LEIS_SLANG_FLAGS
     -fvk-use-entrypoint-name
     -fvk-use-c-layout
     -matrix-layout-row-major
+    -I ${PROJECT_SOURCE_DIR}/leis/include
 )
 
 # Compiles vertexMain and fragmentMain of <source> into <stem>.vert.spv and <stem>.frag.spv next to the target's executable.
@@ -16,6 +17,8 @@ function(leis_add_shader target source)
     get_filename_component(source_dir ${source_path} DIRECTORY)
     get_filename_component(stem ${source_path} NAME_WE)
     set(output_dir ${CMAKE_CURRENT_BINARY_DIR}/shaders)
+
+    file(GLOB shaderHeaders ${source_dir}/*.h ${PROJECT_SOURCE_DIR}/leis/include/leis/shader_types.h)
 
     set(outputs)
     foreach(stage vertex fragment)
@@ -32,7 +35,7 @@ function(leis_add_shader target source)
             COMMAND ${CMAKE_COMMAND} -E make_directory ${output_dir}
             COMMAND ${LEIS_SLANGC} ${source_path} ${LEIS_SLANG_FLAGS} -I ${source_dir} -entry ${entry} -stage ${stage} -o ${output}
             COMMAND ${LEIS_SPIRV_VAL} --target-env vulkan1.4 --scalar-block-layout ${output}
-            DEPENDS ${source_path}
+            DEPENDS ${source_path} ${shaderHeaders}
             VERBATIM
             COMMENT "Compiling ${stem} ${stage} shader"
         )

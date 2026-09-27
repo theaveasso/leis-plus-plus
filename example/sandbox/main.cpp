@@ -9,6 +9,8 @@
 #include <leis/leis.hpp>
 #include <leis/window.hpp>
 
+#include "triangle_shared.h"
+
 namespace lw = leis::window;
 
 static leis::Span<uint32> readSpirv(const char* path);
@@ -30,10 +32,10 @@ int main()
         lw::closeWindow(window);
         return EXIT_FAILURE;
     }
+    leis::Device* device = init.device;
 
     leis::ClearColor clear = { .r = 0.1f, .g = 0.4f, .b = 0.4f, .a = 1.0f };
 
-    leis::Device* device = init.device;
     leis::Events events;
 
     leis::PSO* trianglePSO = loadGraphicsPSO(device, "triangle");
@@ -45,6 +47,14 @@ int main()
         return EXIT_FAILURE;
     }
 
+    leis::GpuHeap heap = leis::createGpuHeap(device, 1024 * 1024);
+    float2* positions = reinterpret_cast<float2*>(heap.range.cpu);
+    positions[0] = { .x = 0.0f, .y = -0.5f };
+    positions[1] = { .x = 0.5f, .y = 0.5f };
+    positions[2] = { .x = -0.5f, .y = 0.5f };
+
+    const TriangleConstants constants = { .positions = reinterpret_cast<float2*>(heap.range.gpu) };
+
     while (lw::pumpWindow(window, events))
     {
         leis::SwapchainFrame frame = leis::acquire(device);
@@ -54,11 +64,12 @@ int main()
         leis::CommandBuffer* cmd = leis::beginCommands(device);
         leis::beginRendering(cmd, { .colors = { { .view = frame.view, .load = leis::LoadOp::CLEAR, .clear = clear } } });
         leis::bindPSO(cmd, trianglePSO);
-        leis::draw(cmd, 3, 1);
+        leis::draw(cmd, constants, 3);
         leis::endRendering(cmd);
         leis::submitAndPresent(device, { cmd }, {});
     }
     leis::waitIdle(device);
+    leis::destroyGpuHeap(heap);
     leis::destroyPSO(trianglePSO);
     leis::destroyDevice(init.device);
     lw::closeWindow(window);

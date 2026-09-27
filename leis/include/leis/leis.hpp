@@ -74,13 +74,6 @@ namespace leis {
         SRC_ALPHA_SATURATE,
     };
 
-    template<typename T> struct GpuCpuRange
-    {
-        T* cpu = nullptr;
-        T* gpu = nullptr;
-        uint64 size = 0; // Bytes, independent of T.
-    };
-
     struct DeviceInit
     {
         Device* device = nullptr;
@@ -98,6 +91,7 @@ namespace leis {
     struct DeviceCaps
     {
         const char* deviceName = nullptr;
+        uint32 maxPushDataSize = 0;
     };
 
     struct SwapchainFrame
@@ -162,6 +156,19 @@ namespace leis {
         Span<const ColorTargetDesc> colorTargets = {};
     };
 
+    template<typename T> struct GpuCpuRange
+    {
+        T* cpu = nullptr;
+        T* gpu = nullptr;
+        uint64 size = 0; // Bytes, independent of T
+    };
+
+    struct GpuHeap
+    {
+        GpuCpuRange<byte> range = {};
+        const GpuHeapOwner* owner = nullptr;
+    };
+
     [[nodiscard]] DeviceInit createDevice(const DeviceDesc& desc = {});
     void destroyDevice(Device* device);
     [[nodiscard]] const DeviceCaps& getDeviceCaps(const Device* device);
@@ -174,10 +181,13 @@ namespace leis {
     [[nodiscard]] PSO* createGraphicsPSO(Device* device, const GraphicsPSODesc& desc);
     void destroyPSO(PSO* pso);
 
+    [[nodiscard]] GpuHeap createGpuHeap(Device* device, uint64 byteCount);
+    void destroyGpuHeap(const GpuHeap& heap);
+
     [[nodiscard]] CommandBuffer* beginCommands(Device* device);
     void beginRendering(CommandBuffer* cmd, const RenderingDesc& desc);
     void endRendering(CommandBuffer* cmd);
     void bindPSO(CommandBuffer* cmd, const PSO* pso);
-    void draw(CommandBuffer* cmd, uint32 vertexCount, uint32 instanceCount, uint32 firstVertex = 0, uint32 firstInstance = 0);
+    void draw(CommandBuffer* cmd, ByteSpan constants, uint32 vertexCount, uint32 instanceCount = 1, uint32 firstVertex = 0, uint32 firstInstance = 0);
 
 } // namespace leis

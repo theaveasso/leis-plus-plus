@@ -31,13 +31,17 @@ namespace leis {
             VK_KHR_SWAPCHAIN_MAINTENANCE_1_EXTENSION_NAME,
         };
 
+        constexpr VkMemoryPropertyFlags kHeapMemoryProperties = VK_MEMORY_PROPERTY_DEVICE_LOCAL_BIT | VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT | VK_MEMORY_PROPERTY_HOST_COHERENT_BIT;
+
+        constexpr VkBufferUsageFlags kHeapBufferUsage = VK_BUFFER_USAGE_SHADER_DEVICE_ADDRESS_BIT | VK_BUFFER_USAGE_TRANSFER_SRC_BIT | VK_BUFFER_USAGE_TRANSFER_DST_BIT;
+
         struct DeviceFunctions
         {
+            PFN_vkCmdPushDataEXT cmdPushData;
             // PFN_vkWriteResourceDescriptorsEXT writeResourceDescriptors;
             // PFN_vkWriteSamplerDescriptorsEXT writeSamplerDescriptors;
             // PFN_vkCmdBindResourceHeapEXT cmdBindResourceHeap;
             // PFN_vkCmdBindSamplerHeapEXT cmdBindSamplerHeap;
-            // PFN_vkCmdPushDataEXT cmdPushData;
             // PFN_vkCmdCopyMemoryToImageKHR cmdCopyMemoryToImage;
             // PFN_vkCmdCopyQueryPoolResultsToMemoryKHR cmdCopyQueryPoolResultsToMemory;
             // PFN_vkCmdDrawIndirect2KHR cmdDrawIndirect;
@@ -116,6 +120,13 @@ namespace leis {
             return reinterpret_cast<T>(vkGetInstanceProcAddr(instance, name));
         }
 
+        template<typename T>
+        T loadDeviceProc(VkDevice device, const char* name)
+            requires(detail::is_pointer_v<T>)
+        {
+            return reinterpret_cast<T>(vkGetDeviceProcAddr(device, name));
+        }
+
         bool hasExtension(const VkExtensionProperties* extensions, uint32 count, const char* name)
         {
             for (uint32 i = 0; i < count; ++i)
@@ -141,10 +152,8 @@ namespace leis {
         }
 #endif
 
-        const char* checkPhysicalDevice(VkPhysicalDevice physicalDevice, VkSurfaceKHR surface, VkFormat swapchainFormat, uint32& queueFamily)
+        const char* checkPhysicalDevice(VkPhysicalDevice physicalDevice, const VkPhysicalDeviceProperties& properties, VkSurfaceKHR surface, VkFormat swapchainFormat, uint32& queueFamily)
         {
-            VkPhysicalDeviceProperties properties = {};
-            vkGetPhysicalDeviceProperties(physicalDevice, &properties);
             if (properties.apiVersion < VK_API_VERSION_1_4)
                 return "Vulkan 1.4";
 
@@ -166,6 +175,8 @@ namespace leis {
             const RequiredFeature requiredFeatures[] = {
                 { .supported = features.vulkan11.shaderDrawParameters, .name = "shaderDrawParameters" },
                 { .supported = features.vulkan12.timelineSemaphore, .name = "timelineSemaphore" },
+                { .supported = features.vulkan12.bufferDeviceAddress, .name = "bufferDeviceAddress" },
+                { .supported = features.vulkan12.scalarBlockLayout, .name = "scalarBlockLayout" },
                 { .supported = features.vulkan13.synchronization2, .name = "synchronization2" },
                 { .supported = features.vulkan13.dynamicRendering, .name = "dynamicRendering" },
                 { .supported = features.vulkan14.maintenance5, .name = "maintenance5" },
@@ -204,6 +215,21 @@ namespace leis {
             return "Graphics queue that can present";
         }
 
+        bool findMemoryType(const VkPhysicalDeviceMemoryProperties& properties, VkMemoryPropertyFlags required, uint32& memoryType)
+        {
+            for (uint32 i = 0; i < properties.memoryTypeCount; ++i)
+            {
+                const VkMemoryPropertyFlags flags = properties.memoryTypes[i].propertyFlags;
+                if ((flags & required) == required)
+                {
+
+                    memoryType = i;
+                    return true;
+                }
+            }
+            return false;
+        }
+
         constexpr VkFormat toVk(Format format)
         {
             switch (format)
@@ -225,7 +251,6 @@ namespace leis {
         static_assert(static_cast<int32>(BlendFactor::DST_COLOR) == VK_BLEND_FACTOR_DST_COLOR && static_cast<int32>(BlendFactor::ONE_MINUS_DST_COLOR) == VK_BLEND_FACTOR_ONE_MINUS_DST_COLOR);
         static_assert(static_cast<int32>(BlendFactor::SRC_ALPHA) == VK_BLEND_FACTOR_SRC_ALPHA && static_cast<int32>(BlendFactor::ONE_MINUS_SRC_ALPHA) == VK_BLEND_FACTOR_ONE_MINUS_SRC_ALPHA);
 
-        // SRC_ALPHA_SATURATE is the only factor whose value differs from Vulkan's; every other one casts directly.
         constexpr VkBlendFactor toVk(BlendFactor factor)
         {
             return factor == BlendFactor::SRC_ALPHA_SATURATE ? VK_BLEND_FACTOR_SRC_ALPHA_SATURATE : static_cast<VkBlendFactor>(factor);
@@ -307,6 +332,13 @@ namespace leis {
         VkPipelineBindPoint bindPoint = VK_PIPELINE_BIND_POINT_MAX_ENUM;
     };
 
+    struct GpuHeapOwner
+    {
+        Device* device = nullptr;
+        VkBuffer buffer = VK_NULL_HANDLE;
+        VkDeviceMemory memory = VK_NULL_HANDLE;
+    };
+
     struct Device
     {
         VkInstance instance = VK_NULL_HANDLE;
@@ -317,12 +349,12 @@ namespace leis {
         VkDevice device = VK_NULL_HANDLE;
         VkQueue queue = VK_NULL_HANDLE;
         uint32 queueFamily = 0;
-        // VkPhysicalDeviceMemoryProperties memoryProperties;
-        // VkPhysicalDeviceDescriptorHeapPropertiesEXT heapProperties;
+        VkPhysicalDeviceMemoryProperties memoryProperties = {};
+        VkPhysicalDeviceDescriptorHeapPropertiesEXT descriptorHeapProperties = { .sType = VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_DESCRIPTOR_HEAP_PROPERTIES_EXT };
         char deviceName[VK_MAX_PHYSICAL_DEVICE_NAME_SIZE] = {};
         DeviceCaps caps = {};
         // VkFormatFeatureFlags2 formatFeatures[formatCount];
-        // uint32 heapMemoryType;
+        uint32 heapMemoryType = 0;
         // uint32 descriptorHeapMemoryType;
         // uint32 readbackMemoryType;
         // uint32 textureMemoryType;
@@ -422,6 +454,18 @@ namespace leis {
                 device->swapchain.presented[i] = false;
             }
             device->swapchain.recreate = false;
+        }
+
+        void pushConstants(CommandBuffer* cmd, ByteSpan constants)
+        {
+            assert((constants.size & 3) == 0 && constants.size <= cmd->device->caps.maxPushDataSize);
+            if (constants.size)
+            {
+                VkPushDataInfoEXT info = {};
+                info.sType = VK_STRUCTURE_TYPE_PUSH_DATA_INFO_EXT;
+                info.data = { .address = constants.data, .size = constants.size };
+                cmd->device->fn.cmdPushData(cmd->handle, &info);
+            }
         }
 
     } // namespace
@@ -573,15 +617,16 @@ namespace leis {
         {
             uint32 queueFamily = 0;
             VkPhysicalDevice physicalDevice = availablePhysicalDevices[i];
-            vkGetPhysicalDeviceProperties(physicalDevice, &physicalProperties[i]);
-            missing[i] = checkPhysicalDevice(physicalDevice, device->surface, toVk(desc.swapchainFormat), queueFamily);
+            VkPhysicalDeviceProperties& properties = physicalProperties[i];
+            vkGetPhysicalDeviceProperties(physicalDevice, &properties);
+            missing[i] = checkPhysicalDevice(physicalDevice, properties, device->surface, toVk(desc.swapchainFormat), queueFamily);
             if (missing[i])
                 continue;
-            if (!device->physicalDevice || physicalProperties[i].deviceType == VK_PHYSICAL_DEVICE_TYPE_DISCRETE_GPU)
+            if (!device->physicalDevice || properties.deviceType == VK_PHYSICAL_DEVICE_TYPE_DISCRETE_GPU)
             {
                 device->physicalDevice = physicalDevice;
                 device->queueFamily = queueFamily;
-                memcpy(device->deviceName, physicalProperties[i].deviceName, sizeof(device->deviceName));
+                memcpy(device->deviceName, properties.deviceName, sizeof(device->deviceName));
             }
         }
         if (!device->physicalDevice)
@@ -592,10 +637,26 @@ namespace leis {
             return failedDeviceInit(device, Error::UNSUPPORTED);
         }
 
+        VkPhysicalDeviceProperties2 properties2 = {};
+        properties2.sType = VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_PROPERTIES_2;
+        properties2.pNext = &device->descriptorHeapProperties;
+        vkGetPhysicalDeviceProperties2(device->physicalDevice, &properties2);
+        device->caps.maxPushDataSize = device->descriptorHeapProperties.maxPushDataSize;
+        device->descriptorHeapProperties.pNext = nullptr;
+
+        vkGetPhysicalDeviceMemoryProperties(device->physicalDevice, &device->memoryProperties);
+        if (!findMemoryType(device->memoryProperties, kHeapMemoryProperties, device->heapMemoryType))
+        {
+            fprintf(stderr, "createDevice: no memory type is device-local and CPU-visible\n");
+            return failedDeviceInit(device, Error::UNSUPPORTED);
+        }
+
         FeatureChain features;
         features.link();
         features.vulkan11.shaderDrawParameters = VK_TRUE;
         features.vulkan12.timelineSemaphore = VK_TRUE;
+        features.vulkan12.bufferDeviceAddress = VK_TRUE;
+        features.vulkan12.scalarBlockLayout = VK_TRUE;
         features.vulkan13.synchronization2 = VK_TRUE;
         features.vulkan13.dynamicRendering = VK_TRUE;
         features.vulkan14.maintenance5 = VK_TRUE;
@@ -623,7 +684,13 @@ namespace leis {
         }
         vkGetDeviceQueue(device->device, device->queueFamily, 0, &device->queue);
 
-        device->fn = {};
+        device->fn.cmdPushData = loadDeviceProc<PFN_vkCmdPushDataEXT>(device->device, "vkCmdPushDataEXT");
+
+        if (!device->fn.cmdPushData)
+        {
+            fprintf(stderr, "createDevice: driver is missing vkCmdPushDataEXT\n");
+            return failedDeviceInit(device, Error::DRIVER_ERROR);
+        }
 
         VkSemaphoreTypeCreateInfo timelineSemaphoreTypeInfo = {};
         timelineSemaphoreTypeInfo.sType = VK_STRUCTURE_TYPE_SEMAPHORE_TYPE_CREATE_INFO;
@@ -677,128 +744,6 @@ namespace leis {
     void destroyDevice(Device* device)
     {
         delete device;
-    }
-
-    PSO* createGraphicsPSO(Device* device, const GraphicsPSODesc& desc)
-    {
-        assert(desc.colorTargets.size > 0 && desc.colorTargets.size <= kMaxColorAttachment);
-
-        VkShaderModuleCreateInfo vertModuleInfo = {};
-        vertModuleInfo.sType = VK_STRUCTURE_TYPE_SHADER_MODULE_CREATE_INFO;
-        vertModuleInfo.codeSize = desc.vertexSpirv.size * sizeof(uint32);
-        vertModuleInfo.pCode = desc.vertexSpirv.data;
-        VkShaderModuleCreateInfo fragModuleInfo = {};
-        fragModuleInfo.sType = VK_STRUCTURE_TYPE_SHADER_MODULE_CREATE_INFO;
-        fragModuleInfo.codeSize = desc.fragmentSpirv.size * sizeof(uint32);
-        fragModuleInfo.pCode = desc.fragmentSpirv.data;
-        VkPipelineShaderStageCreateInfo stageInfo[2] = {};
-        stageInfo[0].sType = VK_STRUCTURE_TYPE_PIPELINE_SHADER_STAGE_CREATE_INFO;
-        stageInfo[0].pNext = &vertModuleInfo;
-        stageInfo[0].stage = VK_SHADER_STAGE_VERTEX_BIT;
-        stageInfo[0].pName = "vertexMain";
-        stageInfo[1].sType = VK_STRUCTURE_TYPE_PIPELINE_SHADER_STAGE_CREATE_INFO;
-        stageInfo[1].pNext = &fragModuleInfo;
-        stageInfo[1].stage = VK_SHADER_STAGE_FRAGMENT_BIT;
-        stageInfo[1].pName = "fragmentMain";
-
-        VkPipelineVertexInputStateCreateInfo vertexInputInfo = {};
-        vertexInputInfo.sType = VK_STRUCTURE_TYPE_PIPELINE_VERTEX_INPUT_STATE_CREATE_INFO;
-
-        VkPipelineInputAssemblyStateCreateInfo inputAssemblyInfo = {};
-        inputAssemblyInfo.sType = VK_STRUCTURE_TYPE_PIPELINE_INPUT_ASSEMBLY_STATE_CREATE_INFO;
-        inputAssemblyInfo.topology = VK_PRIMITIVE_TOPOLOGY_TRIANGLE_LIST;
-
-        VkPipelineViewportStateCreateInfo viewportInfo = {};
-        viewportInfo.sType = VK_STRUCTURE_TYPE_PIPELINE_VIEWPORT_STATE_CREATE_INFO;
-
-        VkPipelineRasterizationStateCreateInfo rasterizationInfo = {};
-        rasterizationInfo.sType = VK_STRUCTURE_TYPE_PIPELINE_RASTERIZATION_STATE_CREATE_INFO;
-        rasterizationInfo.polygonMode = VK_POLYGON_MODE_FILL;
-        rasterizationInfo.cullMode = VK_CULL_MODE_NONE;
-        rasterizationInfo.frontFace = VK_FRONT_FACE_COUNTER_CLOCKWISE;
-        rasterizationInfo.lineWidth = 1.0f;
-
-        VkPipelineMultisampleStateCreateInfo multisampleInfo = {};
-        multisampleInfo.sType = VK_STRUCTURE_TYPE_PIPELINE_MULTISAMPLE_STATE_CREATE_INFO;
-        multisampleInfo.rasterizationSamples = VK_SAMPLE_COUNT_1_BIT;
-
-        VkPipelineColorBlendAttachmentState blendAttachments[kMaxColorAttachment] = {};
-        VkFormat colorFormats[kMaxColorAttachment] = {};
-        for (size_t i = 0; i < desc.colorTargets.size; ++i)
-        {
-            const ColorTargetDesc& target = desc.colorTargets.data[i];
-            VkPipelineColorBlendAttachmentState& blendAttachment = blendAttachments[i];
-            blendAttachment.blendEnable = target.blend.enabled ? VK_TRUE : VK_FALSE;
-            blendAttachment.srcColorBlendFactor = toVk(target.blend.color.src);
-            blendAttachment.dstColorBlendFactor = toVk(target.blend.color.dst);
-            blendAttachment.colorBlendOp = static_cast<VkBlendOp>(target.blend.color.op);
-            blendAttachment.srcAlphaBlendFactor = toVk(target.blend.alpha.src);
-            blendAttachment.dstAlphaBlendFactor = toVk(target.blend.alpha.dst);
-            blendAttachment.alphaBlendOp = static_cast<VkBlendOp>(target.blend.alpha.op);
-            blendAttachment.colorWriteMask = target.writeMask;
-            colorFormats[i] = toVk(target.format);
-        }
-        VkPipelineColorBlendStateCreateInfo colorBlendInfo = {};
-        colorBlendInfo.sType = VK_STRUCTURE_TYPE_PIPELINE_COLOR_BLEND_STATE_CREATE_INFO;
-        colorBlendInfo.attachmentCount = static_cast<uint32>(desc.colorTargets.size);
-        colorBlendInfo.pAttachments = blendAttachments;
-
-        VkPipelineDepthStencilStateCreateInfo depthStencilInfo = {};
-        depthStencilInfo.sType = VK_STRUCTURE_TYPE_PIPELINE_DEPTH_STENCIL_STATE_CREATE_INFO;
-
-        VkDynamicState dynamicStates[2] = {};
-        dynamicStates[0] = VK_DYNAMIC_STATE_VIEWPORT_WITH_COUNT;
-        dynamicStates[1] = VK_DYNAMIC_STATE_SCISSOR_WITH_COUNT;
-
-        VkPipelineDynamicStateCreateInfo dynamicInfo = {};
-        dynamicInfo.sType = VK_STRUCTURE_TYPE_PIPELINE_DYNAMIC_STATE_CREATE_INFO;
-        dynamicInfo.dynamicStateCount = 2;
-        dynamicInfo.pDynamicStates = dynamicStates;
-
-        VkPipelineRenderingCreateInfo renderingInfo = {};
-        renderingInfo.sType = VK_STRUCTURE_TYPE_PIPELINE_RENDERING_CREATE_INFO;
-        renderingInfo.colorAttachmentCount = static_cast<uint32>(desc.colorTargets.size);
-        renderingInfo.pColorAttachmentFormats = colorFormats;
-
-        VkPipelineCreateFlags2CreateInfo flagInfo = {};
-        flagInfo.sType = VK_STRUCTURE_TYPE_PIPELINE_CREATE_FLAGS_2_CREATE_INFO;
-        flagInfo.pNext = &renderingInfo;
-        flagInfo.flags = VK_PIPELINE_CREATE_2_DESCRIPTOR_HEAP_BIT_EXT;
-
-        VkGraphicsPipelineCreateInfo pipelineInfo = {};
-        pipelineInfo.sType = VK_STRUCTURE_TYPE_GRAPHICS_PIPELINE_CREATE_INFO;
-        pipelineInfo.pNext = &flagInfo;
-        pipelineInfo.stageCount = 2;
-        pipelineInfo.pStages = stageInfo;
-        pipelineInfo.pVertexInputState = &vertexInputInfo;
-        pipelineInfo.pInputAssemblyState = &inputAssemblyInfo;
-        pipelineInfo.pViewportState = &viewportInfo;
-        pipelineInfo.pRasterizationState = &rasterizationInfo;
-        pipelineInfo.pMultisampleState = &multisampleInfo;
-        pipelineInfo.pDepthStencilState = &depthStencilInfo;
-        pipelineInfo.pColorBlendState = &colorBlendInfo;
-        pipelineInfo.pDynamicState = &dynamicInfo;
-        pipelineInfo.basePipelineIndex = -1;
-
-        VkPipeline handle = VK_NULL_HANDLE;
-        const VkResult result = vkCreateGraphicsPipelines(device->device, nullptr, 1, &pipelineInfo, nullptr, &handle);
-        if (result != VK_SUCCESS)
-        {
-            fprintf(stderr, "createGraphicsPSO: vkCreateGraphicsPipelines failed with %s (%d)\n", toString(result), static_cast<int32>(result));
-            return nullptr;
-        }
-
-        PSO* pso = new PSO{};
-        pso->device = device;
-        pso->handle = handle;
-        pso->bindPoint = VK_PIPELINE_BIND_POINT_GRAPHICS;
-        return pso;
-    }
-
-    void destroyPSO(PSO* pso)
-    {
-        vkDestroyPipeline(pso->device->device, pso->handle, nullptr);
-        delete pso;
     }
 
     const DeviceCaps& getDeviceCaps(const Device* device)
@@ -927,6 +872,179 @@ namespace leis {
         (void)completion;
     }
 
+    PSO* createGraphicsPSO(Device* device, const GraphicsPSODesc& desc)
+    {
+        assert(desc.colorTargets.size > 0 && desc.colorTargets.size <= kMaxColorAttachment);
+
+        VkShaderModuleCreateInfo vertModuleInfo = {};
+        vertModuleInfo.sType = VK_STRUCTURE_TYPE_SHADER_MODULE_CREATE_INFO;
+        vertModuleInfo.codeSize = desc.vertexSpirv.size * sizeof(uint32);
+        vertModuleInfo.pCode = desc.vertexSpirv.data;
+        VkShaderModuleCreateInfo fragModuleInfo = {};
+        fragModuleInfo.sType = VK_STRUCTURE_TYPE_SHADER_MODULE_CREATE_INFO;
+        fragModuleInfo.codeSize = desc.fragmentSpirv.size * sizeof(uint32);
+        fragModuleInfo.pCode = desc.fragmentSpirv.data;
+        VkPipelineShaderStageCreateInfo stageInfo[2] = {};
+        stageInfo[0].sType = VK_STRUCTURE_TYPE_PIPELINE_SHADER_STAGE_CREATE_INFO;
+        stageInfo[0].pNext = &vertModuleInfo;
+        stageInfo[0].stage = VK_SHADER_STAGE_VERTEX_BIT;
+        stageInfo[0].pName = "vertexMain";
+        stageInfo[1].sType = VK_STRUCTURE_TYPE_PIPELINE_SHADER_STAGE_CREATE_INFO;
+        stageInfo[1].pNext = &fragModuleInfo;
+        stageInfo[1].stage = VK_SHADER_STAGE_FRAGMENT_BIT;
+        stageInfo[1].pName = "fragmentMain";
+
+        VkPipelineVertexInputStateCreateInfo vertexInputInfo = {};
+        vertexInputInfo.sType = VK_STRUCTURE_TYPE_PIPELINE_VERTEX_INPUT_STATE_CREATE_INFO;
+
+        VkPipelineInputAssemblyStateCreateInfo inputAssemblyInfo = {};
+        inputAssemblyInfo.sType = VK_STRUCTURE_TYPE_PIPELINE_INPUT_ASSEMBLY_STATE_CREATE_INFO;
+        inputAssemblyInfo.topology = VK_PRIMITIVE_TOPOLOGY_TRIANGLE_LIST;
+
+        VkPipelineViewportStateCreateInfo viewportInfo = {};
+        viewportInfo.sType = VK_STRUCTURE_TYPE_PIPELINE_VIEWPORT_STATE_CREATE_INFO;
+
+        VkPipelineRasterizationStateCreateInfo rasterizationInfo = {};
+        rasterizationInfo.sType = VK_STRUCTURE_TYPE_PIPELINE_RASTERIZATION_STATE_CREATE_INFO;
+        rasterizationInfo.polygonMode = VK_POLYGON_MODE_FILL;
+        rasterizationInfo.cullMode = VK_CULL_MODE_NONE;
+        rasterizationInfo.frontFace = VK_FRONT_FACE_COUNTER_CLOCKWISE;
+        rasterizationInfo.lineWidth = 1.0f;
+
+        VkPipelineMultisampleStateCreateInfo multisampleInfo = {};
+        multisampleInfo.sType = VK_STRUCTURE_TYPE_PIPELINE_MULTISAMPLE_STATE_CREATE_INFO;
+        multisampleInfo.rasterizationSamples = VK_SAMPLE_COUNT_1_BIT;
+
+        VkPipelineColorBlendAttachmentState blendAttachments[kMaxColorAttachment] = {};
+        VkFormat colorFormats[kMaxColorAttachment] = {};
+        for (size_t i = 0; i < desc.colorTargets.size; ++i)
+        {
+            const ColorTargetDesc& target = desc.colorTargets.data[i];
+            VkPipelineColorBlendAttachmentState& blendAttachment = blendAttachments[i];
+            blendAttachment.blendEnable = target.blend.enabled ? VK_TRUE : VK_FALSE;
+            blendAttachment.srcColorBlendFactor = toVk(target.blend.color.src);
+            blendAttachment.dstColorBlendFactor = toVk(target.blend.color.dst);
+            blendAttachment.colorBlendOp = static_cast<VkBlendOp>(target.blend.color.op);
+            blendAttachment.srcAlphaBlendFactor = toVk(target.blend.alpha.src);
+            blendAttachment.dstAlphaBlendFactor = toVk(target.blend.alpha.dst);
+            blendAttachment.alphaBlendOp = static_cast<VkBlendOp>(target.blend.alpha.op);
+            blendAttachment.colorWriteMask = target.writeMask;
+            colorFormats[i] = toVk(target.format);
+        }
+        VkPipelineColorBlendStateCreateInfo colorBlendInfo = {};
+        colorBlendInfo.sType = VK_STRUCTURE_TYPE_PIPELINE_COLOR_BLEND_STATE_CREATE_INFO;
+        colorBlendInfo.attachmentCount = static_cast<uint32>(desc.colorTargets.size);
+        colorBlendInfo.pAttachments = blendAttachments;
+
+        VkPipelineDepthStencilStateCreateInfo depthStencilInfo = {};
+        depthStencilInfo.sType = VK_STRUCTURE_TYPE_PIPELINE_DEPTH_STENCIL_STATE_CREATE_INFO;
+
+        VkDynamicState dynamicStates[2] = {};
+        dynamicStates[0] = VK_DYNAMIC_STATE_VIEWPORT_WITH_COUNT;
+        dynamicStates[1] = VK_DYNAMIC_STATE_SCISSOR_WITH_COUNT;
+
+        VkPipelineDynamicStateCreateInfo dynamicInfo = {};
+        dynamicInfo.sType = VK_STRUCTURE_TYPE_PIPELINE_DYNAMIC_STATE_CREATE_INFO;
+        dynamicInfo.dynamicStateCount = 2;
+        dynamicInfo.pDynamicStates = dynamicStates;
+
+        VkPipelineRenderingCreateInfo renderingInfo = {};
+        renderingInfo.sType = VK_STRUCTURE_TYPE_PIPELINE_RENDERING_CREATE_INFO;
+        renderingInfo.colorAttachmentCount = static_cast<uint32>(desc.colorTargets.size);
+        renderingInfo.pColorAttachmentFormats = colorFormats;
+
+        VkPipelineCreateFlags2CreateInfo flagInfo = {};
+        flagInfo.sType = VK_STRUCTURE_TYPE_PIPELINE_CREATE_FLAGS_2_CREATE_INFO;
+        flagInfo.pNext = &renderingInfo;
+        flagInfo.flags = VK_PIPELINE_CREATE_2_DESCRIPTOR_HEAP_BIT_EXT;
+
+        VkGraphicsPipelineCreateInfo pipelineInfo = {};
+        pipelineInfo.sType = VK_STRUCTURE_TYPE_GRAPHICS_PIPELINE_CREATE_INFO;
+        pipelineInfo.pNext = &flagInfo;
+        pipelineInfo.stageCount = 2;
+        pipelineInfo.pStages = stageInfo;
+        pipelineInfo.pVertexInputState = &vertexInputInfo;
+        pipelineInfo.pInputAssemblyState = &inputAssemblyInfo;
+        pipelineInfo.pViewportState = &viewportInfo;
+        pipelineInfo.pRasterizationState = &rasterizationInfo;
+        pipelineInfo.pMultisampleState = &multisampleInfo;
+        pipelineInfo.pDepthStencilState = &depthStencilInfo;
+        pipelineInfo.pColorBlendState = &colorBlendInfo;
+        pipelineInfo.pDynamicState = &dynamicInfo;
+        pipelineInfo.basePipelineIndex = -1;
+
+        VkPipeline handle = VK_NULL_HANDLE;
+        const VkResult result = vkCreateGraphicsPipelines(device->device, nullptr, 1, &pipelineInfo, nullptr, &handle);
+        if (result != VK_SUCCESS)
+        {
+            fprintf(stderr, "createGraphicsPSO: vkCreateGraphicsPipelines failed with %s (%d)\n", toString(result), static_cast<int32>(result));
+            return nullptr;
+        }
+
+        PSO* pso = new PSO{};
+        pso->device = device;
+        pso->handle = handle;
+        pso->bindPoint = VK_PIPELINE_BIND_POINT_GRAPHICS;
+        return pso;
+    }
+
+    void destroyPSO(PSO* pso)
+    {
+        vkDestroyPipeline(pso->device->device, pso->handle, nullptr);
+        delete pso;
+    }
+
+    GpuHeap createGpuHeap(Device* device, uint64 byteCount)
+    {
+        assert(byteCount > 0);
+        GpuHeapOwner* owner = new GpuHeapOwner{ .device = device };
+
+        VkBufferCreateInfo bufferInfo = {};
+        bufferInfo.sType = VK_STRUCTURE_TYPE_BUFFER_CREATE_INFO;
+        bufferInfo.usage = kHeapBufferUsage;
+        bufferInfo.size = static_cast<VkDeviceSize>(byteCount);
+        bufferInfo.sharingMode = VK_SHARING_MODE_EXCLUSIVE;
+        requireVk(vkCreateBuffer(device->device, &bufferInfo, nullptr, &owner->buffer));
+
+        VkMemoryRequirements memoryRequirement = {};
+        vkGetBufferMemoryRequirements(device->device, owner->buffer, &memoryRequirement);
+        assert(memoryRequirement.memoryTypeBits & (1u << device->heapMemoryType));
+
+        VkMemoryAllocateFlagsInfo allocateFlags{};
+        allocateFlags.sType = VK_STRUCTURE_TYPE_MEMORY_ALLOCATE_FLAGS_INFO;
+        allocateFlags.flags = VK_MEMORY_ALLOCATE_DEVICE_ADDRESS_BIT;
+        VkMemoryAllocateInfo allocateInfo = {};
+        allocateInfo.sType = VK_STRUCTURE_TYPE_MEMORY_ALLOCATE_INFO;
+        allocateInfo.pNext = &allocateFlags;
+        allocateInfo.allocationSize = memoryRequirement.size;
+        allocateInfo.memoryTypeIndex = device->heapMemoryType;
+        requireVk(vkAllocateMemory(device->device, &allocateInfo, nullptr, &owner->memory));
+
+        requireVk(vkBindBufferMemory(device->device, owner->buffer, owner->memory, 0));
+
+        void* mapped;
+        requireVk(vkMapMemory(device->device, owner->memory, 0, VK_WHOLE_SIZE, 0, &mapped));
+
+        VkBufferDeviceAddressInfo addressInfo = {};
+        addressInfo.sType = VK_STRUCTURE_TYPE_BUFFER_DEVICE_ADDRESS_INFO;
+        addressInfo.buffer = owner->buffer;
+
+        const VkDeviceAddress address = vkGetBufferDeviceAddress(device->device, &addressInfo);
+
+        return {
+            .range = { .cpu = static_cast<byte*>(mapped), .gpu = reinterpret_cast<byte*>(static_cast<uintptr>(address)), .size = byteCount },
+            .owner = owner,
+        };
+    }
+
+    void destroyGpuHeap(const GpuHeap& heap)
+    {
+        vkUnmapMemory(heap.owner->device->device, heap.owner->memory);
+        vkDestroyBuffer(heap.owner->device->device, heap.owner->buffer, nullptr);
+        vkFreeMemory(heap.owner->device->device, heap.owner->memory, nullptr);
+        delete heap.owner;
+    }
+
     CommandBuffer* beginCommands(Device* device)
     {
         assert(device->activeCommandBuffer < kCommandBufferCount);
@@ -1006,8 +1124,9 @@ namespace leis {
         vkCmdBindPipeline(cmd->handle, pso->bindPoint, pso->handle);
     }
 
-    void draw(CommandBuffer* cmd, uint32 vertexCount, uint32 instanceCount, uint32 firstVertex, uint32 firstInstance)
+    void draw(CommandBuffer* cmd, ByteSpan constants, uint32 vertexCount, uint32 instanceCount, uint32 firstVertex, uint32 firstInstance)
     {
+        pushConstants(cmd, constants);
         vkCmdDraw(cmd->handle, vertexCount, instanceCount, firstVertex, firstInstance);
     }
 

@@ -1,8 +1,9 @@
 add_library(leis_gpu STATIC
-  include/leis/types.hpp
-  include/leis/traits.hpp
-  include/leis/span.hpp
   include/leis/leis.hpp
+  include/leis/shader_types.h
+  include/leis/span.hpp
+  include/leis/traits.hpp
+  include/leis/types.hpp
   src/leis.cpp)
 
 add_library(Leis::GPU ALIAS leis_gpu)
