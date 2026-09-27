@@ -57,8 +57,9 @@ namespace leis {
         }
 
         template<typename T>
+        ByteSpan(const T& value)
             requires(__is_class(T) && !detail::is_volatile_v<T> && __is_trivially_copyable(T) && (sizeof(T) & 3u) == 0)
-        ByteSpan(const T& value) : data(reinterpret_cast<const byte*>(__builtin_addressof(value))), size(sizeof(T))
+            : data(reinterpret_cast<const byte*>(__builtin_addressof(value))), size(sizeof(T))
         {
         }
     };

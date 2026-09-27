@@ -1,0 +1,822 @@
+#include "leis/leis.hpp"
+
+#define WIN32_LEAN_AND_MEAN
+#define NOMINMAX
+#define VK_USE_PLATFORM_WIN32_KHR
+#include <vulkan/vulkan.h>
+#include <windows.h>
+
+#include <assert.h>
+#include <stdio.h>
+#include <stdlib.h>
+
+#include "leis/traits.hpp"
+
+namespace leis {
+    namespace {
+        constexpr uint32 kMaxExtensions = 512;
+        constexpr uint32 kMaxLayers = 64;
+        constexpr uint32 kMaxPhysicalDevices = 16;
+        constexpr uint32 kMaxQueueFamilies = 64;
+        constexpr uint32 kMaxSwapchainImages = 8;
+        constexpr uint32 kMaxColorAttachment = 8;
+        constexpr uint32 kTimestampQueryCount = 16;
+        constexpr uint32 kCommandBufferCount = 4;
+        constexpr uint32 kFormatCount = static_cast<uint32>(Format::UNDEFINED);
+
+        constexpr const char* kRequiredDeviceExtensions[2] = {
+            VK_KHR_SWAPCHAIN_EXTENSION_NAME,
+            VK_KHR_SWAPCHAIN_MAINTENANCE_1_EXTENSION_NAME,
+        };
+
+        struct DeviceFunctions
+        {
+            // PFN_vkWriteResourceDescriptorsEXT writeResourceDescriptors;
+            // PFN_vkWriteSamplerDescriptorsEXT writeSamplerDescriptors;
+            // PFN_vkCmdBindResourceHeapEXT cmdBindResourceHeap;
+            // PFN_vkCmdBindSamplerHeapEXT cmdBindSamplerHeap;
+            // PFN_vkCmdPushDataEXT cmdPushData;
+            // PFN_vkCmdCopyMemoryToImageKHR cmdCopyMemoryToImage;
+            // PFN_vkCmdCopyQueryPoolResultsToMemoryKHR cmdCopyQueryPoolResultsToMemory;
+            // PFN_vkCmdDrawIndirect2KHR cmdDrawIndirect;
+            // PFN_vkCmdDispatchIndirect2KHR cmdDispatchIndirect;
+        };
+
+        struct FeatureChain
+        {
+            VkPhysicalDeviceFeatures2 core = { .sType = VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_FEATURES_2 };
+            VkPhysicalDeviceVulkan11Features vulkan11 = { .sType = VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_VULKAN_1_1_FEATURES };
+            VkPhysicalDeviceVulkan12Features vulkan12 = { .sType = VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_VULKAN_1_2_FEATURES };
+            VkPhysicalDeviceVulkan13Features vulkan13 = { .sType = VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_VULKAN_1_3_FEATURES };
+            VkPhysicalDeviceVulkan14Features vulkan14 = { .sType = VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_VULKAN_1_4_FEATURES };
+            VkPhysicalDeviceSwapchainMaintenance1FeaturesKHR swapchainMaintenance1 = { .sType = VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_SWAPCHAIN_MAINTENANCE_1_FEATURES_KHR };
+
+            void link()
+            {
+                core.pNext = &vulkan11;
+                vulkan11.pNext = &vulkan12;
+                vulkan12.pNext = &vulkan13;
+                vulkan13.pNext = &vulkan14;
+                vulkan14.pNext = &swapchainMaintenance1;
+                swapchainMaintenance1.pNext = nullptr;
+            }
+
+            FeatureChain() = default;
+            FeatureChain(const FeatureChain&) = delete;
+            FeatureChain& operator=(const FeatureChain&) = delete;
+            FeatureChain(const FeatureChain&&) = delete;
+            FeatureChain& operator=(FeatureChain&&) = delete;
+        };
+
+        void requireVk(VkResult result)
+        {
+            if (result != VK_SUCCESS)
+            {
+                fprintf(stderr, "Vulkan call failed with %d\n", static_cast<int32>(result));
+                abort();
+            }
+        }
+
+        void assertVk(VkResult result)
+        {
+            assert(result == VK_SUCCESS);
+            (void)result;
+        }
+
+        template<typename T>
+        T loadInstanceProc(VkInstance instance, const char* name)
+            requires(detail::is_pointer_v<T>)
+        {
+            return reinterpret_cast<T>(vkGetInstanceProcAddr(instance, name));
+        }
+
+        bool hasExtension(const VkExtensionProperties* extensions, uint32 count, const char* name)
+        {
+            for (uint32 i = 0; i < count; ++i)
+                if (strcmp(extensions[i].extensionName, name) == 0)
+                    return true;
+            return false;
+        }
+
+        bool hasLayer(const VkLayerProperties* layers, uint32 count, const char* name)
+        {
+            for (uint32 i = 0; i < count; ++i)
+                if (strcmp(layers[i].layerName, name) == 0)
+                    return true;
+            return false;
+        }
+
+#if !defined(NDEBUG)
+        VKAPI_ATTR VkBool32 VKAPI_CALL debugCallback(VkDebugUtilsMessageSeverityFlagBitsEXT severity, VkDebugUtilsMessageTypeFlagsEXT, const VkDebugUtilsMessengerCallbackDataEXT* callbackData, void*)
+        {
+            if (severity >= VK_DEBUG_UTILS_MESSAGE_SEVERITY_WARNING_BIT_EXT && callbackData && callbackData->pMessage)
+                fprintf(stderr, "Leis Validation: %s\n", callbackData->pMessage);
+            return VK_FALSE;
+        }
+#endif
+
+        const char* checkPhysicalDevice(VkPhysicalDevice physicalDevice, VkSurfaceKHR surface, VkFormat swapchainFormat, uint32& queueFamily)
+        {
+            VkPhysicalDeviceProperties properties = {};
+            vkGetPhysicalDeviceProperties(physicalDevice, &properties);
+            if (properties.apiVersion < VK_API_VERSION_1_4)
+                return "Vulkan 1.4";
+
+            VkExtensionProperties availableExtensions[kMaxExtensions];
+            uint32 availableExtensionCount = kMaxExtensions;
+            vkEnumerateDeviceExtensionProperties(physicalDevice, nullptr, &availableExtensionCount, availableExtensions);
+            for (const char* name : kRequiredDeviceExtensions)
+                if (!hasExtension(availableExtensions, availableExtensionCount, name))
+                    return name;
+
+            FeatureChain features{};
+            features.link();
+            vkGetPhysicalDeviceFeatures2(physicalDevice, &features.core);
+            struct RequiredFeature
+            {
+                VkBool32 supported;
+                const char* name;
+            };
+            const RequiredFeature requiredFeatures[] = {
+                { .supported = features.vulkan12.timelineSemaphore, .name = "timelineSemaphore" },
+                { .supported = features.vulkan13.synchronization2, .name = "synchronization2" },
+                { .supported = features.vulkan13.dynamicRendering, .name = "dynamicRendering" },
+                { .supported = features.swapchainMaintenance1.swapchainMaintenance1, .name = "swapchainMaintenance1" },
+            };
+            for (const RequiredFeature& feature : requiredFeatures)
+                if (!feature.supported)
+                    return feature.name;
+
+            VkSurfaceFormatKHR availableSurfaceFormats[kFormatCount];
+            uint32 availableSurfaceFormatCount = kFormatCount;
+            vkGetPhysicalDeviceSurfaceFormatsKHR(physicalDevice, surface, &availableSurfaceFormatCount, availableSurfaceFormats);
+            bool formatSupported = false;
+            for (uint32 i = 0; i < availableSurfaceFormatCount; ++i)
+                if (availableSurfaceFormats[i].format == swapchainFormat && availableSurfaceFormats[i].colorSpace == VK_COLOR_SPACE_SRGB_NONLINEAR_KHR)
+                    formatSupported = true;
+
+            if (!formatSupported)
+                return "Request Swapchain format";
+
+            VkQueueFamilyProperties availableFamilies[kMaxQueueFamilies];
+            uint32 availableFamilyCount = kMaxQueueFamilies;
+            vkGetPhysicalDeviceQueueFamilyProperties(physicalDevice, &availableFamilyCount, availableFamilies);
+            for (uint32 i = 0; i < availableFamilyCount; ++i)
+            {
+                VkBool32 presentSupported = VK_FALSE;
+                assertVk(vkGetPhysicalDeviceSurfaceSupportKHR(physicalDevice, i, surface, &presentSupported));
+                if ((availableFamilies[i].queueFlags & VK_QUEUE_GRAPHICS_BIT) != 0 && presentSupported)
+                {
+                    queueFamily = i;
+                    return nullptr;
+                }
+            }
+
+            return "Graphics queue that can present";
+        }
+
+        constexpr VkFormat toVk(Format format)
+        {
+            switch (format)
+            {
+            case Format::RGBA8_SRGB: return VK_FORMAT_R8G8B8A8_SRGB;
+            case Format::BGRA8_SRGB: return VK_FORMAT_B8G8R8A8_SRGB;
+            case Format::D32_FLOAT: return VK_FORMAT_D32_SFLOAT;
+            case Format::UNDEFINED: return VK_FORMAT_UNDEFINED;
+            }
+            return VK_FORMAT_UNDEFINED;
+        }
+
+        void transitionImage(VkCommandBuffer cmd, VkImage image, VkImageAspectFlags aspect, VkImageLayout oldLayout, VkImageLayout newLayout)
+        {
+            VkImageMemoryBarrier2 barrier = {};
+            barrier.sType = VK_STRUCTURE_TYPE_IMAGE_MEMORY_BARRIER_2;
+            barrier.srcStageMask = VK_PIPELINE_STAGE_2_ALL_COMMANDS_BIT;
+            barrier.dstStageMask = VK_PIPELINE_STAGE_2_ALL_COMMANDS_BIT;
+            barrier.srcAccessMask = VK_ACCESS_2_MEMORY_WRITE_BIT;
+            barrier.dstAccessMask = VK_ACCESS_2_MEMORY_READ_BIT | VK_ACCESS_2_MEMORY_WRITE_BIT;
+            barrier.oldLayout = oldLayout;
+            barrier.newLayout = newLayout;
+            barrier.srcQueueFamilyIndex = VK_QUEUE_FAMILY_IGNORED;
+            barrier.dstQueueFamilyIndex = VK_QUEUE_FAMILY_IGNORED;
+            barrier.image = image;
+            barrier.subresourceRange.aspectMask = aspect;
+            barrier.subresourceRange.levelCount = 1;
+            barrier.subresourceRange.layerCount = 1;
+
+            VkDependencyInfo dependencyInfo = {};
+            dependencyInfo.sType = VK_STRUCTURE_TYPE_DEPENDENCY_INFO;
+            dependencyInfo.imageMemoryBarrierCount = 1;
+            dependencyInfo.pImageMemoryBarriers = &barrier;
+            vkCmdPipelineBarrier2(cmd, &dependencyInfo);
+        }
+    } // namespace
+
+    struct PresentContext
+    {
+        VkSemaphore aquired = VK_NULL_HANDLE;
+        VkSemaphore rendered = VK_NULL_HANDLE;
+        VkFence presented = VK_NULL_HANDLE;
+        bool presentPending = false;
+    };
+
+    struct CommandBuffer
+    {
+        Device* device = nullptr;
+        VkCommandPool pool = VK_NULL_HANDLE;
+        VkCommandBuffer handle = VK_NULL_HANDLE;
+        uint64 retireValue = 0;
+        VkQueryPool timestampPool = VK_NULL_HANDLE;
+        VkDeviceAddress timestampDestinations[kTimestampQueryCount] = {};
+        uint32 timestampCount = 0;
+    };
+
+    struct RenderView
+    {
+        Device* device = nullptr;
+        VkImageView handle = VK_NULL_HANDLE;
+        uint32 width = 0;
+        uint32 height = 0;
+        bool swapchainView = false;
+    };
+
+    struct Swapchain
+    {
+        Format format = Format::UNDEFINED;
+        VkSwapchainKHR handle = VK_NULL_HANDLE;
+        uint32 imageCount = 0;
+        uint32 extentX = 0, extentY = 0;
+        VkImage images[kMaxSwapchainImages];
+        RenderView views[kMaxSwapchainImages];
+        bool presented[kMaxSwapchainImages];
+        bool recreate = false;
+
+        uint32 imageIndex;
+        bool acquired;
+        bool imageInGeneral;
+    };
+
+    struct Device
+    {
+        VkInstance instance = VK_NULL_HANDLE;
+        VkDebugUtilsMessengerEXT debugMessenger = VK_NULL_HANDLE;
+        PFN_vkDestroyDebugUtilsMessengerEXT destroyDebugMessenger = VK_NULL_HANDLE;
+        VkSurfaceKHR surface = VK_NULL_HANDLE;
+        VkPhysicalDevice physicalDevice = VK_NULL_HANDLE;
+        VkDevice device = VK_NULL_HANDLE;
+        VkQueue queue = VK_NULL_HANDLE;
+        uint32 queueFamily = 0;
+        // VkPhysicalDeviceMemoryProperties memoryProperties;
+        // VkPhysicalDeviceDescriptorHeapPropertiesEXT heapProperties;
+        char deviceName[VK_MAX_PHYSICAL_DEVICE_NAME_SIZE] = {};
+        DeviceCaps caps = {};
+        // VkFormatFeatureFlags2 formatFeatures[formatCount];
+        // uint32 heapMemoryType;
+        // uint32 descriptorHeapMemoryType;
+        // uint32 readbackMemoryType;
+        // uint32 textureMemoryType;
+        DeviceFunctions fn = {};
+
+        CommandBuffer commandBuffers[kCommandBufferCount] = {};
+        uint32 nextCommandBuffer = 0;
+        uint32 activeCommandBuffer = 0;
+        VkSemaphore retirement = VK_NULL_HANDLE;
+        uint64 retirementValue = 0;
+        // VkImage pending_initializations[max_pending_initializations];
+        // VkImageAspectFlags pending_aspects[max_pending_initializations];
+        // uint32 pending_initialization_count;
+
+        Swapchain swapchain = {};
+        PresentContext presentContexts[kMaxSwapchainImages];
+        uint32 presentContextCount = 0;
+        uint32 nextPresentContext;
+
+        Device() = default;
+        Device(const Device&) = delete;
+        Device& operator=(const Device&) = delete;
+
+        ~Device();
+    };
+
+    namespace {
+        DeviceInit failedDeviceInit(Device* device, Error error)
+        {
+            delete device;
+            return { .device = nullptr, .error = error };
+        }
+
+        void destroySwapchainResources(Device* device, Swapchain& swapchain)
+        {
+            for (uint32 i = 0; i < device->swapchain.imageCount; ++i)
+                vkDestroyImageView(device->device, device->swapchain.views[i].handle, nullptr);
+            vkDestroySwapchainKHR(device->device, swapchain.handle, nullptr);
+        }
+
+        void recreateSwapchain(Device* device, VkSurfaceCapabilitiesKHR capabilities)
+        {
+            waitIdle(device);
+
+            Swapchain& swapchain = device->swapchain;
+
+            uint32 imageCount = device->presentContextCount < capabilities.minImageCount ? capabilities.minImageCount : device->presentContextCount;
+            if (capabilities.maxImageCount != 0 && imageCount > capabilities.maxImageCount)
+                imageCount = capabilities.maxImageCount;
+            if (imageCount > kMaxSwapchainImages)
+                imageCount = kMaxSwapchainImages;
+
+            VkCompositeAlphaFlagsKHR alphaModes = capabilities.supportedCompositeAlpha;
+            VkSwapchainCreateInfoKHR swapchainInfo = {};
+            swapchainInfo.sType = VK_STRUCTURE_TYPE_SWAPCHAIN_CREATE_INFO_KHR;
+            swapchainInfo.surface = device->surface;
+            swapchainInfo.minImageCount = imageCount;
+            swapchainInfo.imageFormat = toVk(device->swapchain.format);
+            swapchainInfo.imageColorSpace = VK_COLOR_SPACE_SRGB_NONLINEAR_KHR;
+            swapchainInfo.imageExtent = capabilities.currentExtent;
+            swapchainInfo.imageArrayLayers = 1;
+            swapchainInfo.imageUsage = VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT;
+            swapchainInfo.imageSharingMode = VK_SHARING_MODE_EXCLUSIVE;
+            swapchainInfo.preTransform = capabilities.currentTransform;
+            swapchainInfo.compositeAlpha = (alphaModes & VK_COMPOSITE_ALPHA_OPAQUE_BIT_KHR) != 0 ? VK_COMPOSITE_ALPHA_OPAQUE_BIT_KHR : static_cast<VkCompositeAlphaFlagBitsKHR>(alphaModes & (0u - alphaModes));
+            swapchainInfo.presentMode = VK_PRESENT_MODE_FIFO_KHR;
+            swapchainInfo.clipped = VK_TRUE;
+            swapchainInfo.oldSwapchain = swapchain.handle;
+            VkSwapchainKHR newHandle = VK_NULL_HANDLE;
+            requireVk(vkCreateSwapchainKHR(device->device, &swapchainInfo, nullptr, &newHandle));
+
+            destroySwapchainResources(device, swapchain);
+
+            device->swapchain.handle = newHandle;
+            device->swapchain.extentX = capabilities.currentExtent.width;
+            device->swapchain.extentY = capabilities.currentExtent.height;
+            device->swapchain.imageCount = kMaxSwapchainImages;
+            requireVk(vkGetSwapchainImagesKHR(device->device, device->swapchain.handle, &device->swapchain.imageCount, device->swapchain.images));
+            for (uint32 i = 0; i < device->swapchain.imageCount; ++i)
+            {
+                VkImageViewCreateInfo viewInfo = {};
+                viewInfo.sType = VK_STRUCTURE_TYPE_IMAGE_VIEW_CREATE_INFO;
+                viewInfo.image = device->swapchain.images[i];
+                viewInfo.viewType = VK_IMAGE_VIEW_TYPE_2D;
+                viewInfo.format = toVk(device->swapchain.format);
+                viewInfo.subresourceRange = {};
+                viewInfo.subresourceRange.aspectMask = VK_IMAGE_ASPECT_COLOR_BIT;
+                viewInfo.subresourceRange.levelCount = 1;
+                viewInfo.subresourceRange.layerCount = 1;
+
+                RenderView& view = device->swapchain.views[i];
+                view.device = device;
+                view.width = device->swapchain.extentX;
+                view.height = device->swapchain.extentY;
+                view.swapchainView = true;
+                requireVk(vkCreateImageView(device->device, &viewInfo, nullptr, &view.handle));
+                device->swapchain.presented[i] = false;
+            }
+            device->swapchain.recreate = false;
+        }
+
+    } // namespace
+
+    Device::~Device()
+    {
+        if (device)
+        {
+            waitIdle(this);
+            destroySwapchainResources(this, swapchain);
+
+            for (uint32 i = 0; i < presentContextCount; ++i)
+            {
+                vkDestroySemaphore(device, presentContexts[i].aquired, nullptr);
+                vkDestroySemaphore(device, presentContexts[i].rendered, nullptr);
+                vkDestroyFence(device, presentContexts[i].presented, nullptr);
+            }
+            for (CommandBuffer& cmd : commandBuffers)
+            {
+                vkDestroyQueryPool(device, cmd.timestampPool, nullptr);
+                vkDestroyCommandPool(device, cmd.pool, nullptr);
+            }
+            vkDestroySemaphore(device, retirement, nullptr);
+            vkDestroyDevice(device, nullptr);
+        }
+
+        if (instance && surface)
+            vkDestroySurfaceKHR(instance, surface, nullptr);
+
+#if !defined(NDEBUG)
+        if (debugMessenger && destroyDebugMessenger)
+            destroyDebugMessenger(instance, debugMessenger, nullptr);
+#endif
+        if (instance)
+            vkDestroyInstance(instance, nullptr);
+    }
+
+    DeviceInit createDevice(const DeviceDesc& desc)
+    {
+        assert(desc.window && desc.swapchainFormat != Format::UNDEFINED);
+        assert(desc.desiredSwapchainImageCount > 0 && desc.desiredSwapchainImageCount <= kMaxSwapchainImages);
+
+        uint32 loaderVersion = 0;
+        if (vkEnumerateInstanceVersion(&loaderVersion) != VK_SUCCESS || loaderVersion < VK_API_VERSION_1_4)
+        {
+            fprintf(stderr, "vkEnumerateInstanceVersion: Vulkan 1.4 is not supported by the Vulkan loader\n");
+            return { .error = Error::UNSUPPORTED };
+        }
+
+        VkExtensionProperties availableExtensions[kMaxExtensions];
+        uint32 availableExtensionCount = kMaxExtensions;
+        vkEnumerateInstanceExtensionProperties(nullptr, &availableExtensionCount, availableExtensions);
+
+        const char* extensions[4] = {
+            VK_KHR_SURFACE_EXTENSION_NAME,
+            VK_KHR_WIN32_SURFACE_EXTENSION_NAME,
+            VK_KHR_GET_SURFACE_CAPABILITIES_2_EXTENSION_NAME,
+            VK_KHR_SURFACE_MAINTENANCE_1_EXTENSION_NAME,
+        };
+        uint32 extensionCount = 4;
+        for (uint32 i = 0; i < extensionCount; ++i)
+        {
+            if (!hasExtension(availableExtensions, availableExtensionCount, extensions[i]))
+            {
+                fprintf(stderr, "createDevice: Vulkan loader does not support %s\n", extensions[i]);
+                return { .error = Error::UNSUPPORTED };
+            }
+        }
+
+        const char* layers[1] = {};
+        uint32 layerCount = 0;
+
+#if !defined(NDEBUG)
+        const bool debugUtils = hasExtension(availableExtensions, availableExtensionCount, VK_EXT_DEBUG_UTILS_EXTENSION_NAME);
+        if (debugUtils)
+            extensions[extensionCount++] = VK_EXT_DEBUG_UTILS_EXTENSION_NAME;
+
+        VkLayerProperties availableLayers[kMaxLayers];
+        uint32 availableLayerCount = kMaxLayers;
+        vkEnumerateInstanceLayerProperties(&availableLayerCount, availableLayers);
+        if (hasLayer(availableLayers, availableLayerCount, "VK_LAYER_KHRONOS_validation"))
+        {
+            layers[0] = "VK_LAYER_KHRONOS_validation";
+            layerCount = 1;
+        }
+#endif
+
+        Device* device = new Device{};
+        device->swapchain.format = desc.swapchainFormat;
+        device->presentContextCount = desc.desiredSwapchainImageCount;
+
+        VkApplicationInfo applicationInfo = {};
+        applicationInfo.sType = VK_STRUCTURE_TYPE_APPLICATION_INFO;
+        applicationInfo.pApplicationName = desc.applicationName;
+        applicationInfo.applicationVersion = VK_MAKE_API_VERSION(0, 1, 0, 0);
+        applicationInfo.pEngineName = "LEIS++";
+        applicationInfo.engineVersion = VK_MAKE_API_VERSION(0, 1, 0, 0);
+        applicationInfo.apiVersion = VK_API_VERSION_1_4;
+
+#if !defined(NDEBUG)
+        VkDebugUtilsMessengerCreateInfoEXT messengerInfo = {};
+        messengerInfo.sType = VK_STRUCTURE_TYPE_DEBUG_UTILS_MESSENGER_CREATE_INFO_EXT;
+        messengerInfo.messageSeverity = VK_DEBUG_UTILS_MESSAGE_SEVERITY_WARNING_BIT_EXT | VK_DEBUG_UTILS_MESSAGE_SEVERITY_ERROR_BIT_EXT;
+        messengerInfo.messageType = VK_DEBUG_UTILS_MESSAGE_TYPE_GENERAL_BIT_EXT | VK_DEBUG_UTILS_MESSAGE_TYPE_VALIDATION_BIT_EXT | VK_DEBUG_UTILS_MESSAGE_TYPE_PERFORMANCE_BIT_EXT;
+        messengerInfo.pfnUserCallback = debugCallback;
+#endif
+
+        VkInstanceCreateInfo instanceInfo = {};
+        instanceInfo.sType = VK_STRUCTURE_TYPE_INSTANCE_CREATE_INFO;
+#if !defined(NDEBUG)
+        instanceInfo.pNext = debugUtils ? &messengerInfo : nullptr;
+#endif
+        instanceInfo.pApplicationInfo = &applicationInfo;
+        instanceInfo.enabledLayerCount = layerCount;
+        instanceInfo.ppEnabledLayerNames = layers;
+        instanceInfo.enabledExtensionCount = extensionCount;
+        instanceInfo.ppEnabledExtensionNames = extensions;
+
+        if (vkCreateInstance(&instanceInfo, nullptr, &device->instance) != VK_SUCCESS)
+        {
+            fprintf(stderr, "createDevice: vkCreateInstance failed\n");
+            return failedDeviceInit(device, Error::DRIVER_ERROR);
+        }
+
+#if !defined(NDEBUG)
+        if (debugUtils)
+        {
+            const PFN_vkCreateDebugUtilsMessengerEXT createDebugMessenger = loadInstanceProc<PFN_vkCreateDebugUtilsMessengerEXT>(device->instance, "vkCreateDebugUtilsMessengerEXT");
+            device->destroyDebugMessenger = loadInstanceProc<PFN_vkDestroyDebugUtilsMessengerEXT>(device->instance, "vkDestroyDebugUtilsMessengerEXT");
+
+            if (createDebugMessenger(device->instance, &messengerInfo, nullptr, &device->debugMessenger) != VK_SUCCESS)
+                fprintf(stderr, "createDevice createDebugMessenger failed\n");
+        }
+#endif
+
+        VkWin32SurfaceCreateInfoKHR surfaceInfo = {};
+        surfaceInfo.sType = VK_STRUCTURE_TYPE_WIN32_SURFACE_CREATE_INFO_KHR;
+        surfaceInfo.hinstance = GetModuleHandleA(nullptr);
+        surfaceInfo.hwnd = static_cast<HWND>(desc.window);
+        requireVk(vkCreateWin32SurfaceKHR(device->instance, &surfaceInfo, nullptr, &device->surface));
+
+        VkPhysicalDevice availablePhysicalDevices[kMaxPhysicalDevices];
+        uint32 availablePhysicalDeviceCount = kMaxPhysicalDevices;
+        vkEnumeratePhysicalDevices(device->instance, &availablePhysicalDeviceCount, availablePhysicalDevices);
+
+        VkPhysicalDeviceProperties physicalProperties[kMaxPhysicalDevices];
+        const char* missing[kMaxPhysicalDevices];
+        for (uint32 i = 0; i < availablePhysicalDeviceCount; ++i)
+        {
+            uint32 queueFamily = 0;
+            VkPhysicalDevice physicalDevice = availablePhysicalDevices[i];
+            vkGetPhysicalDeviceProperties(physicalDevice, &physicalProperties[i]);
+            missing[i] = checkPhysicalDevice(physicalDevice, device->surface, toVk(desc.swapchainFormat), queueFamily);
+            if (missing[i])
+                continue;
+            if (!device->physicalDevice || physicalProperties[i].deviceType == VK_PHYSICAL_DEVICE_TYPE_DISCRETE_GPU)
+            {
+                device->physicalDevice = physicalDevice;
+                device->queueFamily = queueFamily;
+                memcpy(device->deviceName, physicalProperties[i].deviceName, sizeof(device->deviceName));
+            }
+        }
+        if (!device->physicalDevice)
+        {
+            for (uint32 i = 0; i < availablePhysicalDeviceCount; ++i)
+                fprintf(stderr, "createDevice: %s does not support %s\n", physicalProperties[i].deviceName, missing[i]);
+            fprintf(stderr, "create_device: no GPU supports the required feature set\n");
+            return failedDeviceInit(device, Error::UNSUPPORTED);
+        }
+
+        FeatureChain features;
+        features.link();
+        features.vulkan12.timelineSemaphore = VK_TRUE;
+        features.vulkan13.synchronization2 = VK_TRUE;
+        features.vulkan13.dynamicRendering = VK_TRUE;
+        features.swapchainMaintenance1.swapchainMaintenance1 = VK_TRUE;
+
+        const float queuePriority = 1.0f;
+        VkDeviceQueueCreateInfo queueInfo = {};
+        queueInfo.sType = VK_STRUCTURE_TYPE_DEVICE_QUEUE_CREATE_INFO;
+        queueInfo.queueFamilyIndex = device->queueFamily;
+        queueInfo.queueCount = 1;
+        queueInfo.pQueuePriorities = &queuePriority;
+
+        VkDeviceCreateInfo deviceInfo = {};
+        deviceInfo.sType = VK_STRUCTURE_TYPE_DEVICE_CREATE_INFO;
+        deviceInfo.pNext = &features.core;
+        deviceInfo.queueCreateInfoCount = 1;
+        deviceInfo.pQueueCreateInfos = &queueInfo;
+        deviceInfo.enabledExtensionCount = detail::arrayCount(kRequiredDeviceExtensions);
+        deviceInfo.ppEnabledExtensionNames = kRequiredDeviceExtensions;
+        if (vkCreateDevice(device->physicalDevice, &deviceInfo, nullptr, &device->device) != VK_SUCCESS)
+        {
+            fprintf(stderr, "createDevice: vkCreateDevice failed\n");
+            return failedDeviceInit(device, Error::DRIVER_ERROR);
+        }
+        vkGetDeviceQueue(device->device, device->queueFamily, 0, &device->queue);
+
+        device->fn = {};
+
+        VkSemaphoreTypeCreateInfo timelineSemaphoreTypeInfo = {};
+        timelineSemaphoreTypeInfo.sType = VK_STRUCTURE_TYPE_SEMAPHORE_TYPE_CREATE_INFO;
+        timelineSemaphoreTypeInfo.semaphoreType = VK_SEMAPHORE_TYPE_TIMELINE;
+
+        VkSemaphoreCreateInfo timelineSemaphoreInfo = {};
+        timelineSemaphoreInfo.sType = VK_STRUCTURE_TYPE_SEMAPHORE_CREATE_INFO;
+        timelineSemaphoreInfo.pNext = &timelineSemaphoreTypeInfo;
+        requireVk(vkCreateSemaphore(device->device, &timelineSemaphoreInfo, nullptr, &device->retirement));
+
+        for (CommandBuffer& cmd : device->commandBuffers)
+        {
+            cmd.device = device;
+            VkCommandPoolCreateInfo poolInfo = {};
+            poolInfo.sType = VK_STRUCTURE_TYPE_COMMAND_POOL_CREATE_INFO;
+            poolInfo.flags = VK_COMMAND_POOL_CREATE_TRANSIENT_BIT;
+            poolInfo.queueFamilyIndex = device->queueFamily;
+            requireVk(vkCreateCommandPool(device->device, &poolInfo, nullptr, &cmd.pool));
+
+            VkCommandBufferAllocateInfo allocateInfo = {};
+            allocateInfo.sType = VK_STRUCTURE_TYPE_COMMAND_BUFFER_ALLOCATE_INFO;
+            allocateInfo.commandPool = cmd.pool;
+            allocateInfo.level = VK_COMMAND_BUFFER_LEVEL_PRIMARY;
+            allocateInfo.commandBufferCount = 1;
+            requireVk(vkAllocateCommandBuffers(device->device, &allocateInfo, &cmd.handle));
+
+            VkQueryPoolCreateInfo queryPoolInfo = {};
+            queryPoolInfo.sType = VK_STRUCTURE_TYPE_QUERY_POOL_CREATE_INFO;
+            queryPoolInfo.queryType = VK_QUERY_TYPE_TIMESTAMP;
+            queryPoolInfo.queryCount = kTimestampQueryCount;
+            requireVk(vkCreateQueryPool(device->device, &queryPoolInfo, nullptr, &cmd.timestampPool));
+        }
+
+        VkSemaphoreCreateInfo binarySemaphoreInfo = {};
+        binarySemaphoreInfo.sType = VK_STRUCTURE_TYPE_SEMAPHORE_CREATE_INFO;
+        VkFenceCreateInfo fenceInfo = {};
+        fenceInfo.sType = VK_STRUCTURE_TYPE_FENCE_CREATE_INFO;
+        for (uint32 i = 0; i < device->presentContextCount; ++i)
+        {
+            PresentContext& ctx = device->presentContexts[i];
+            requireVk(vkCreateSemaphore(device->device, &binarySemaphoreInfo, nullptr, &ctx.aquired));
+            requireVk(vkCreateSemaphore(device->device, &binarySemaphoreInfo, nullptr, &ctx.rendered));
+            requireVk(vkCreateFence(device->device, &fenceInfo, nullptr, &ctx.presented));
+        }
+
+        device->caps.deviceName = device->deviceName;
+
+        return { .device = device, .error = Error::NONE };
+    }
+
+    void destroyDevice(Device* device)
+    {
+        delete device;
+    }
+
+    const DeviceCaps& getDeviceCaps(const Device* device)
+    {
+        return device->caps;
+    }
+
+    void waitIdle(Device* device)
+    {
+        assertVk(vkDeviceWaitIdle(device->device));
+        for (uint32 i = 0; i < detail::arrayCount(device->presentContexts); ++i)
+        {
+            PresentContext& ctx = device->presentContexts[i];
+            if (ctx.presentPending)
+            {
+                assertVk(vkWaitForFences(device->device, 1, &ctx.presented, VK_TRUE, ~0ull));
+                ctx.presentPending = false;
+            }
+        }
+    }
+
+    SwapchainFrame acquire(Device* device)
+    {
+        assert(!device->swapchain.acquired && device->activeCommandBuffer == 0);
+
+        Swapchain& swapchain = device->swapchain;
+
+        VkSurfaceCapabilitiesKHR capabilities = {};
+        assertVk(vkGetPhysicalDeviceSurfaceCapabilitiesKHR(device->physicalDevice, device->surface, &capabilities));
+        if (capabilities.currentExtent.width == 0 || capabilities.currentExtent.height == 0)
+            return {};
+        if (!swapchain.handle || swapchain.recreate || capabilities.currentExtent.width != swapchain.extentX || capabilities.currentExtent.height != swapchain.extentY)
+            recreateSwapchain(device, capabilities);
+
+        PresentContext& ctx = device->presentContexts[device->nextPresentContext];
+        if (ctx.presentPending)
+        {
+            assertVk(vkWaitForFences(device->device, 1, &ctx.presented, VK_TRUE, ~0ull));
+            ctx.presentPending = false;
+        }
+
+        const VkResult result = vkAcquireNextImageKHR(device->device, swapchain.handle, ~0ULL, ctx.aquired, VK_NULL_HANDLE, &swapchain.imageIndex);
+        if (result == VK_ERROR_OUT_OF_DATE_KHR)
+        {
+            device->swapchain.recreate = true;
+            return {};
+        }
+
+        device->swapchain.acquired = true;
+        device->swapchain.imageInGeneral = false;
+
+        return { .view = &device->swapchain.views[swapchain.imageIndex], .extentX = device->swapchain.extentX, .extentY = device->swapchain.extentY };
+    }
+
+    void submitAndPresent(Device* device, Span<CommandBuffer* const> cmds, TimelinePoint completion)
+    {
+        Swapchain& swapchain = device->swapchain;
+        assert(swapchain.acquired && cmds.size > 0 && cmds.size == device->activeCommandBuffer);
+        PresentContext& ctx = device->presentContexts[device->nextPresentContext];
+
+        const VkImageLayout oldLayout = swapchain.imageInGeneral ? VK_IMAGE_LAYOUT_GENERAL : swapchain.presented[swapchain.imageIndex] ? VK_IMAGE_LAYOUT_PRESENT_SRC_KHR : VK_IMAGE_LAYOUT_UNDEFINED;
+        transitionImage(cmds.data[cmds.size - 1]->handle, swapchain.images[swapchain.imageIndex], VK_IMAGE_ASPECT_COLOR_BIT, oldLayout, VK_IMAGE_LAYOUT_PRESENT_SRC_KHR);
+
+        assertVk(vkResetFences(device->device, 1, &ctx.presented));
+
+        VkCommandBufferSubmitInfo cmdInfos[kCommandBufferCount] = {};
+        device->retirementValue++;
+        for (size_t i = 0; i < cmds.size; ++i)
+        {
+            CommandBuffer* cmd = cmds.data[i];
+            assert(cmd->device == device);
+            assertVk(vkEndCommandBuffer(cmd->handle));
+            cmd->retireValue = device->retirementValue;
+            cmdInfos[i].sType = VK_STRUCTURE_TYPE_COMMAND_BUFFER_SUBMIT_INFO;
+            cmdInfos[i].commandBuffer = cmd->handle;
+        }
+        device->activeCommandBuffer = 0;
+
+        VkSemaphoreSubmitInfo waitInfo = {};
+        waitInfo.sType = VK_STRUCTURE_TYPE_SEMAPHORE_SUBMIT_INFO;
+        waitInfo.semaphore = ctx.aquired;
+        waitInfo.stageMask = VK_PIPELINE_STAGE_2_ALL_COMMANDS_BIT;
+
+        VkSemaphoreSubmitInfo signalInfos[2] = {};
+        signalInfos[0].sType = VK_STRUCTURE_TYPE_SEMAPHORE_SUBMIT_INFO;
+        signalInfos[0].semaphore = device->retirement;
+        signalInfos[0].value = device->retirementValue;
+        signalInfos[0].stageMask = VK_PIPELINE_STAGE_2_ALL_COMMANDS_BIT;
+
+        signalInfos[1].sType = VK_STRUCTURE_TYPE_SEMAPHORE_SUBMIT_INFO;
+        signalInfos[1].semaphore = ctx.rendered;
+        signalInfos[1].stageMask = VK_PIPELINE_STAGE_2_ALL_COMMANDS_BIT;
+
+        VkSubmitInfo2 submitInfo = {};
+        submitInfo.sType = VK_STRUCTURE_TYPE_SUBMIT_INFO_2;
+        submitInfo.waitSemaphoreInfoCount = 1;
+        submitInfo.pWaitSemaphoreInfos = &waitInfo;
+        submitInfo.commandBufferInfoCount = static_cast<uint32>(cmds.size);
+        submitInfo.pCommandBufferInfos = cmdInfos;
+        submitInfo.signalSemaphoreInfoCount = 2;
+        submitInfo.pSignalSemaphoreInfos = signalInfos;
+        assertVk(vkQueueSubmit2(device->queue, 1, &submitInfo, VK_NULL_HANDLE));
+
+        VkSwapchainPresentFenceInfoKHR presentFenceInfo = {};
+        presentFenceInfo.sType = VK_STRUCTURE_TYPE_SWAPCHAIN_PRESENT_FENCE_INFO_KHR;
+        presentFenceInfo.swapchainCount = 1;
+        presentFenceInfo.pFences = &ctx.presented;
+        VkPresentInfoKHR presentInfo = {};
+        presentInfo.sType = VK_STRUCTURE_TYPE_PRESENT_INFO_KHR;
+        presentInfo.pNext = &presentFenceInfo;
+        presentInfo.swapchainCount = 1;
+        presentInfo.waitSemaphoreCount = 1;
+        presentInfo.pWaitSemaphores = &ctx.rendered;
+        presentInfo.pSwapchains = &swapchain.handle;
+        presentInfo.pImageIndices = &swapchain.imageIndex;
+        VkResult result = vkQueuePresentKHR(device->queue, &presentInfo);
+        ctx.presentPending = true;
+        swapchain.acquired = false;
+        swapchain.presented[swapchain.imageIndex] = false;
+        device->nextPresentContext = (device->nextPresentContext + 1) % device->presentContextCount;
+
+        if (result == VK_ERROR_OUT_OF_DATE_KHR || result == VK_SUBOPTIMAL_KHR)
+            swapchain.recreate = true;
+        else
+            assertVk(result);
+
+        (void)completion;
+    }
+
+    CommandBuffer* beginCommands(Device* device)
+    {
+        assert(device->activeCommandBuffer < kCommandBufferCount);
+        CommandBuffer* cmd = &device->commandBuffers[device->nextCommandBuffer];
+        device->nextCommandBuffer = (device->nextCommandBuffer + 1) % kCommandBufferCount;
+
+        VkSemaphoreWaitInfo waitInfo = {};
+        waitInfo.sType = VK_STRUCTURE_TYPE_SEMAPHORE_WAIT_INFO;
+        waitInfo.semaphoreCount = 1;
+        waitInfo.pSemaphores = &device->retirement;
+        waitInfo.pValues = &cmd->retireValue;
+        assertVk(vkWaitSemaphores(device->device, &waitInfo, ~0ull));
+        assertVk(vkResetCommandPool(device->device, cmd->pool, 0));
+
+        VkCommandBufferBeginInfo beginInfo = {};
+        beginInfo.sType = VK_STRUCTURE_TYPE_COMMAND_BUFFER_BEGIN_INFO;
+        beginInfo.flags = VK_COMMAND_BUFFER_USAGE_ONE_TIME_SUBMIT_BIT;
+        assertVk(vkBeginCommandBuffer(cmd->handle, &beginInfo));
+        device->activeCommandBuffer++;
+
+        return cmd;
+    }
+
+    void beginRendering(CommandBuffer* cmd, const RenderingDesc& desc)
+    {
+        assert(desc.colors.size > 0 && desc.colors.size <= kMaxColorAttachment);
+        Device* device = cmd->device;
+        Swapchain& swapchain = device->swapchain;
+
+        VkRenderingAttachmentInfo attachments[kMaxColorAttachment] = {};
+        for (size_t i = 0; i < desc.colors.size; ++i)
+        {
+            const ColorAttachment& color = desc.colors.data[i];
+            if (color.view->swapchainView && !swapchain.imageInGeneral)
+            {
+                assert(swapchain.acquired && color.view == &swapchain.views[swapchain.imageIndex]);
+                transitionImage(cmd->handle, swapchain.images[swapchain.imageIndex], VK_IMAGE_ASPECT_COLOR_BIT, VK_IMAGE_LAYOUT_UNDEFINED, VK_IMAGE_LAYOUT_GENERAL);
+                swapchain.imageInGeneral = true;
+            }
+            attachments[i].sType = VK_STRUCTURE_TYPE_RENDERING_ATTACHMENT_INFO;
+            attachments[i].imageView = color.view->handle;
+            attachments[i].imageLayout = VK_IMAGE_LAYOUT_GENERAL;
+            attachments[i].loadOp = static_cast<VkAttachmentLoadOp>(color.load);
+            attachments[i].storeOp = static_cast<VkAttachmentStoreOp>(color.store);
+            attachments[i].clearValue.color = { .float32 = { color.clear.r, color.clear.g, color.clear.b, color.clear.a } };
+        }
+
+        const RenderView* area = desc.colors.data[0].view;
+        VkRenderingInfo renderingInfo = {};
+        renderingInfo.sType = VK_STRUCTURE_TYPE_RENDERING_INFO;
+        renderingInfo.renderArea.extent = { .width = area->width, .height = area->height };
+        renderingInfo.layerCount = 1;
+        renderingInfo.colorAttachmentCount = static_cast<uint32>(desc.colors.size);
+        renderingInfo.pColorAttachments = attachments;
+        vkCmdBeginRendering(cmd->handle, &renderingInfo);
+
+        VkViewport viewport = {};
+        viewport.width = static_cast<float>(area->width);
+        viewport.height = static_cast<float>(area->height);
+        viewport.maxDepth = 1.0f;
+        vkCmdSetViewportWithCount(cmd->handle, 1, &viewport);
+    }
+
+    void endRendering(CommandBuffer* cmd)
+    {
+        vkCmdEndRendering(cmd->handle);
+    }
+} // namespace leis
