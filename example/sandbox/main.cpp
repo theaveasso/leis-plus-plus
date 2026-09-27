@@ -4,7 +4,6 @@
 #define NOMINMAX
 #include <windows.h>
 
-#include <assert.h>
 #include <stdlib.h>
 
 #include <leis/leis.hpp>
@@ -32,7 +31,7 @@ int main()
         return EXIT_FAILURE;
     }
 
-    leis::ClearColor clear = { 0.1f, 0.4f, 0.4f, 1.0f };
+    leis::ClearColor clear = { .r = 0.1f, .g = 0.4f, .b = 0.4f, .a = 1.0f };
 
     leis::Device* device = init.device;
     leis::Events events;
@@ -86,15 +85,10 @@ static leis::PSO* loadGraphicsPSO(leis::Device* device, const char* stem)
     snprintf(fragPath, sizeof(fragPath), "%s.frag.spv", stem);
     const leis::Span<uint32> vertex = readSpirv(vertPath);
     const leis::Span<uint32> fragment = readSpirv(fragPath);
-    leis::PSO* handle = leis::createGraphicsPSO(
-        device,
-        {
-            .vertexSpirv = vertex,
-            .fragmentSpirv = fragment,
-            .colorTargets = { { .format = leis::Format::BGRA8_SRGB } },
-        }
-    );
+    leis::PSO* pso = nullptr;
+    if (vertex.data && fragment.data)
+        pso = leis::createGraphicsPSO(device, { .vertexSpirv = vertex, .fragmentSpirv = fragment, .colorTargets = { { .format = leis::Format::BGRA8_SRGB } } });
     free(vertex.data);
     free(fragment.data);
-    return handle;
+    return pso;
 }

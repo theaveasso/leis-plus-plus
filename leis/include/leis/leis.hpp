@@ -52,27 +52,33 @@ namespace leis {
         DISCARD,
     };
 
-    enum class BlenOp : uint8
+    enum class BlendOp : uint8
     {
         ADD,
         SUBTRACT,
         REVERSE_SUBTRACT,
-        MINIMUM,
-        MAXIMUM,
+        MIN,
+        MAX,
     };
 
     enum class BlendFactor : uint8
     {
         ZERO,
         ONE,
-        SOURCE_COLOR,
-        ONE_MINUS_SOURCE_COLOR,
-        DESTINATION_COLOR,
-        ONE_MINUS_DESTINATION_COLOR,
-        SOURCE_ALPHA,
-        ONE_MINUS_SOURCE_ALPHA,
-        ONE_MINUS_DESTINATION_ALPHA,
-        SOURCE_ALPHA_SATURATE,
+        SRC_COLOR,
+        ONE_MINUS_SRC_COLOR,
+        DST_COLOR,
+        ONE_MINUS_DST_COLOR,
+        SRC_ALPHA,
+        ONE_MINUS_SRC_ALPHA,
+        SRC_ALPHA_SATURATE,
+    };
+
+    template<typename T> struct GpuCpuRange
+    {
+        T* cpu = nullptr;
+        T* gpu = nullptr;
+        uint64 size = 0; // Bytes, independent of T.
     };
 
     struct DeviceInit
@@ -97,8 +103,8 @@ namespace leis {
     struct SwapchainFrame
     {
         RenderView* view = nullptr;
-        uint32 extentX;
-        uint32 extentY;
+        uint32 extentX = 0;
+        uint32 extentY = 0;
     };
 
     struct TimelinePoint
@@ -132,7 +138,7 @@ namespace leis {
     {
         BlendFactor src = BlendFactor::ONE;
         BlendFactor dst = BlendFactor::ZERO;
-        BlenOp op = BlenOp::ADD;
+        BlendOp op = BlendOp::ADD;
     };
 
     struct BlendState
@@ -146,7 +152,7 @@ namespace leis {
     {
         Format format = Format::UNDEFINED;
         BlendState blend = {};
-        uint32 writeMask = 0xf;
+        uint8 writeMask = 0xf;
     };
 
     struct GraphicsPSODesc
@@ -159,18 +165,16 @@ namespace leis {
     [[nodiscard]] DeviceInit createDevice(const DeviceDesc& desc = {});
     void destroyDevice(Device* device);
     [[nodiscard]] const DeviceCaps& getDeviceCaps(const Device* device);
-    [[nodiscard]] bool supportsTextureFormat(const Device* device, Format format, TextureUsage usage);
-
-    [[nodiscard]] PSO* createGraphicsPSO(Device* device, const GraphicsPSODesc& desc);
-    void destroyPSO(PSO* pso);
 
     void waitIdle(Device* device);
 
     [[nodiscard]] SwapchainFrame acquire(Device* device);
     void submitAndPresent(Device* device, Span<CommandBuffer* const> cmds, TimelinePoint completion);
 
-    [[nodiscard]] CommandBuffer* beginCommands(Device* device);
+    [[nodiscard]] PSO* createGraphicsPSO(Device* device, const GraphicsPSODesc& desc);
+    void destroyPSO(PSO* pso);
 
+    [[nodiscard]] CommandBuffer* beginCommands(Device* device);
     void beginRendering(CommandBuffer* cmd, const RenderingDesc& desc);
     void endRendering(CommandBuffer* cmd);
     void bindPSO(CommandBuffer* cmd, const PSO* pso);

@@ -9,6 +9,7 @@
 #include <assert.h>
 #include <stdio.h>
 #include <stdlib.h>
+#include <string.h>
 
 #include "leis/traits.hpp"
 
@@ -67,15 +68,37 @@ namespace leis {
             FeatureChain() = default;
             FeatureChain(const FeatureChain&) = delete;
             FeatureChain& operator=(const FeatureChain&) = delete;
-            FeatureChain(const FeatureChain&&) = delete;
+            FeatureChain(FeatureChain&&) = delete;
             FeatureChain& operator=(FeatureChain&&) = delete;
         };
+
+        const char* toString(VkResult result)
+        {
+            switch (result)
+            {
+            case VK_SUCCESS: return "VK_SUCCESS";
+            case VK_ERROR_OUT_OF_HOST_MEMORY: return "VK_ERROR_OUT_OF_HOST_MEMORY";
+            case VK_ERROR_OUT_OF_DEVICE_MEMORY: return "VK_ERROR_OUT_OF_DEVICE_MEMORY";
+            case VK_ERROR_INITIALIZATION_FAILED: return "VK_ERROR_INITIALIZATION_FAILED";
+            case VK_ERROR_DEVICE_LOST: return "VK_ERROR_DEVICE_LOST";
+            case VK_ERROR_LAYER_NOT_PRESENT: return "VK_ERROR_LAYER_NOT_PRESENT";
+            case VK_ERROR_EXTENSION_NOT_PRESENT: return "VK_ERROR_EXTENSION_NOT_PRESENT";
+            case VK_ERROR_FEATURE_NOT_PRESENT: return "VK_ERROR_FEATURE_NOT_PRESENT";
+            case VK_ERROR_INCOMPATIBLE_DRIVER: return "VK_ERROR_INCOMPATIBLE_DRIVER";
+            case VK_ERROR_SURFACE_LOST_KHR: return "VK_ERROR_SURFACE_LOST_KHR";
+            case VK_ERROR_NATIVE_WINDOW_IN_USE_KHR: return "VK_ERROR_NATIVE_WINDOW_IN_USE_KHR";
+            case VK_ERROR_OUT_OF_DATE_KHR: return "VK_ERROR_OUT_OF_DATE_KHR";
+            case VK_ERROR_INVALID_SHADER_NV: return "VK_ERROR_INVALID_SHADER_NV";
+            case VK_PIPELINE_COMPILE_REQUIRED: return "VK_PIPELINE_COMPILE_REQUIRED";
+            default: return "unknown VkResult";
+            }
+        }
 
         void requireVk(VkResult result)
         {
             if (result != VK_SUCCESS)
             {
-                fprintf(stderr, "Vulkan call failed with %d\n", static_cast<int32>(result));
+                fprintf(stderr, "Vulkan call failed with %s (%d)\n", toString(result), static_cast<int32>(result));
                 abort();
             }
         }
@@ -193,9 +216,19 @@ namespace leis {
             return VK_FORMAT_UNDEFINED;
         }
 
+        static_assert(static_cast<int32>(LoadOp::LOAD) == VK_ATTACHMENT_LOAD_OP_LOAD && static_cast<int32>(LoadOp::CLEAR) == VK_ATTACHMENT_LOAD_OP_CLEAR && static_cast<int32>(LoadOp::DISCARD) == VK_ATTACHMENT_LOAD_OP_DONT_CARE);
+        static_assert(static_cast<int32>(StoreOp::STORE) == VK_ATTACHMENT_STORE_OP_STORE && static_cast<int32>(StoreOp::DISCARD) == VK_ATTACHMENT_STORE_OP_DONT_CARE);
+        static_assert(static_cast<int32>(BlendOp::ADD) == VK_BLEND_OP_ADD && static_cast<int32>(BlendOp::SUBTRACT) == VK_BLEND_OP_SUBTRACT && static_cast<int32>(BlendOp::REVERSE_SUBTRACT) == VK_BLEND_OP_REVERSE_SUBTRACT);
+        static_assert(static_cast<int32>(BlendOp::MIN) == VK_BLEND_OP_MIN && static_cast<int32>(BlendOp::MAX) == VK_BLEND_OP_MAX);
+        static_assert(static_cast<int32>(BlendFactor::ZERO) == VK_BLEND_FACTOR_ZERO && static_cast<int32>(BlendFactor::ONE) == VK_BLEND_FACTOR_ONE);
+        static_assert(static_cast<int32>(BlendFactor::SRC_COLOR) == VK_BLEND_FACTOR_SRC_COLOR && static_cast<int32>(BlendFactor::ONE_MINUS_SRC_COLOR) == VK_BLEND_FACTOR_ONE_MINUS_SRC_COLOR);
+        static_assert(static_cast<int32>(BlendFactor::DST_COLOR) == VK_BLEND_FACTOR_DST_COLOR && static_cast<int32>(BlendFactor::ONE_MINUS_DST_COLOR) == VK_BLEND_FACTOR_ONE_MINUS_DST_COLOR);
+        static_assert(static_cast<int32>(BlendFactor::SRC_ALPHA) == VK_BLEND_FACTOR_SRC_ALPHA && static_cast<int32>(BlendFactor::ONE_MINUS_SRC_ALPHA) == VK_BLEND_FACTOR_ONE_MINUS_SRC_ALPHA);
+
+        // SRC_ALPHA_SATURATE is the only factor whose value differs from Vulkan's; every other one casts directly.
         constexpr VkBlendFactor toVk(BlendFactor factor)
         {
-            return factor == BlendFactor::SOURCE_ALPHA_SATURATE ? VK_BLEND_FACTOR_SRC_ALPHA_SATURATE : static_cast<VkBlendFactor>(factor);
+            return factor == BlendFactor::SRC_ALPHA_SATURATE ? VK_BLEND_FACTOR_SRC_ALPHA_SATURATE : static_cast<VkBlendFactor>(factor);
         }
 
         void transitionImage(VkCommandBuffer cmd, VkImage image, VkImageAspectFlags aspect, VkImageLayout oldLayout, VkImageLayout newLayout)
@@ -555,7 +588,7 @@ namespace leis {
         {
             for (uint32 i = 0; i < availablePhysicalDeviceCount; ++i)
                 fprintf(stderr, "createDevice: %s does not support %s\n", physicalProperties[i].deviceName, missing[i]);
-            fprintf(stderr, "create_device: no GPU supports the required feature set\n");
+            fprintf(stderr, "createDevice: no GPU supports the required feature set\n");
             return failedDeviceInit(device, Error::UNSUPPORTED);
         }
 
@@ -700,7 +733,7 @@ namespace leis {
             blendAttachment.dstColorBlendFactor = toVk(target.blend.color.dst);
             blendAttachment.colorBlendOp = static_cast<VkBlendOp>(target.blend.color.op);
             blendAttachment.srcAlphaBlendFactor = toVk(target.blend.alpha.src);
-            blendAttachment.dstAlphaBlendFactor = toVk(target.blend.color.dst);
+            blendAttachment.dstAlphaBlendFactor = toVk(target.blend.alpha.dst);
             blendAttachment.alphaBlendOp = static_cast<VkBlendOp>(target.blend.alpha.op);
             blendAttachment.colorWriteMask = target.writeMask;
             colorFormats[i] = toVk(target.format);
@@ -751,7 +784,7 @@ namespace leis {
         const VkResult result = vkCreateGraphicsPipelines(device->device, nullptr, 1, &pipelineInfo, nullptr, &handle);
         if (result != VK_SUCCESS)
         {
-            fprintf(stderr, "createGraphicsPSO: vkCreateGraphicsPipelines faild\n");
+            fprintf(stderr, "createGraphicsPSO: vkCreateGraphicsPipelines failed with %s (%d)\n", toString(result), static_cast<int32>(result));
             return nullptr;
         }
 
@@ -765,6 +798,7 @@ namespace leis {
     void destroyPSO(PSO* pso)
     {
         vkDestroyPipeline(pso->device->device, pso->handle, nullptr);
+        delete pso;
     }
 
     const DeviceCaps& getDeviceCaps(const Device* device)
@@ -882,7 +916,7 @@ namespace leis {
         VkResult result = vkQueuePresentKHR(device->queue, &presentInfo);
         ctx.presentPending = true;
         swapchain.acquired = false;
-        swapchain.presented[swapchain.imageIndex] = false;
+        swapchain.presented[swapchain.imageIndex] = true;
         device->nextPresentContext = (device->nextPresentContext + 1) % device->presentContextCount;
 
         if (result == VK_ERROR_OUT_OF_DATE_KHR || result == VK_SUBOPTIMAL_KHR)
@@ -929,7 +963,8 @@ namespace leis {
             if (color.view->swapchainView && !swapchain.imageInGeneral)
             {
                 assert(swapchain.acquired && color.view == &swapchain.views[swapchain.imageIndex]);
-                transitionImage(cmd->handle, swapchain.images[swapchain.imageIndex], VK_IMAGE_ASPECT_COLOR_BIT, VK_IMAGE_LAYOUT_UNDEFINED, VK_IMAGE_LAYOUT_GENERAL);
+                const VkImageLayout oldLayout = swapchain.presented[swapchain.imageIndex] ? VK_IMAGE_LAYOUT_PRESENT_SRC_KHR : VK_IMAGE_LAYOUT_UNDEFINED;
+                transitionImage(cmd->handle, swapchain.images[swapchain.imageIndex], VK_IMAGE_ASPECT_COLOR_BIT, oldLayout, VK_IMAGE_LAYOUT_GENERAL);
                 swapchain.imageInGeneral = true;
             }
             attachments[i].sType = VK_STRUCTURE_TYPE_RENDERING_ATTACHMENT_INFO;
