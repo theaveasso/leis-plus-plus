@@ -4,17 +4,24 @@
 #define NOMINMAX
 #include <windows.h>
 
+#include <math.h>
 #include <stdlib.h>
 
 #include <leis/leis.hpp>
 #include <leis/window.hpp>
 
-#include "triangle_shared.h"
+#include "quad_shared.h"
+// #include "triangle_shared.h"
 
 namespace lw = leis::window;
 
 static leis::Span<uint32> readSpirv(const char* path);
 static leis::PSO* loadGraphicsPSO(leis::Device* device, const char* stem);
+
+constexpr uint32 kQuadCount = 500000;
+constexpr uint32 kFramesInFlight = 2;
+constexpr float kQuadHalfSize = 3.0f;
+constexpr float kSwirlRadius = 40.0f;
 
 int main()
 {
@@ -38,8 +45,8 @@ int main()
 
     leis::Events events;
 
-    leis::PSO* trianglePSO = loadGraphicsPSO(device, "triangle");
-    if (!trianglePSO)
+    leis::PSO* quadPSO = loadGraphicsPSO(device, "quad");
+    if (!quadPSO)
     {
         fprintf(stderr, "leis::createGraphicsPSO failed\n");
         leis::destroyDevice(device);
@@ -47,13 +54,25 @@ int main()
         return EXIT_FAILURE;
     }
 
-    leis::GpuHeap heap = leis::createGpuHeap(device, 1024 * 1024);
-    float2* positions = reinterpret_cast<float2*>(heap.range.cpu);
-    positions[0] = { .x = 0.0f, .y = -0.5f };
-    positions[1] = { .x = 0.5f, .y = 0.5f };
-    positions[2] = { .x = -0.5f, .y = 0.5f };
+    leis::GpuHeap heap = leis::createGpuHeap(device, kFramesInFlight * kQuadCount * sizeof(Quad));
+    static float2 basePositions[kQuadCount];
+    static uint32 colors[kQuadCount];
+    uint32 seed = 12345;
+    for (uint32 i = 0; i < kQuadCount; ++i)
+    {
+        seed = seed * 1664525u + 1013904223u;
+        const float x = float(seed >> 8) / 16777216.0f;
+        seed = seed * 1664525u + 1013904223u;
+        const float y = float(seed >> 8) / 16777216.0f;
+        seed = seed * 1664525u + 1013904223u;
+        basePositions[i] = { .x = x, .y = y };
+        colors[i] = seed | 0xFF000000u;
+    }
 
-    const TriangleConstants constants = { .positions = reinterpret_cast<float2*>(heap.range.gpu) };
+    leis::TimelineSemaphore* timeline = leis::createTimelineSemaphore(device);
+    uint64 frameValue = 0;
+    leis::TimelinePoint slotPoints[kFramesInFlight] = {};
+    uint32 slot = 0;
 
     while (lw::pumpWindow(window, events))
     {
@@ -61,16 +80,39 @@ int main()
         if (!frame.view)
             continue;
 
+        if (slotPoints[slot].semaphore)
+            leis::waitTimeline(slotPoints[slot]);
+
+        Quad* cpuQuads = reinterpret_cast<Quad*>(heap.range.cpu) + slot * kQuadCount;
+        Quad* gpuQuads = reinterpret_cast<Quad*>(heap.range.gpu) + slot * kQuadCount;
+
+        const float2 passSize = { .x = float(frame.extentX), .y = float(frame.extentY) };
+        const float t = float(frameValue) / 60.0f;
+        for (uint32 i = 0; i < kQuadCount; ++i)
+        {
+            const float cx = basePositions[i].x * passSize.x + sinf(t + float(i) * 0.1f) * kSwirlRadius;
+            const float cy = basePositions[i].y * passSize.y + cosf(t + float(i) * 0.1f) * kSwirlRadius;
+            cpuQuads[i] = {
+                .min = { .x = cx - kQuadHalfSize, .y = cy - kQuadHalfSize },
+                .max = { .x = cx + kQuadHalfSize, .y = cy + kQuadHalfSize },
+                .color = colors[i],
+            };
+        }
+        const QuadConstants constants = { .quads = gpuQuads, .passSize = passSize };
         leis::CommandBuffer* cmd = leis::beginCommands(device);
         leis::beginRendering(cmd, { .colors = { { .view = frame.view, .load = leis::LoadOp::CLEAR, .clear = clear } } });
-        leis::bindPSO(cmd, trianglePSO);
-        leis::draw(cmd, constants, 3);
+        leis::bindPSO(cmd, quadPSO);
+        leis::draw(cmd, constants, kQuadCount * 6);
         leis::endRendering(cmd);
-        leis::submitAndPresent(device, { cmd }, {});
+        leis::submitAndPresent(device, { cmd }, { .semaphore = timeline, .value = ++frameValue });
+
+        slotPoints[slot] = { .semaphore = timeline, .value = frameValue };
+        slot = (slot + 1) % kFramesInFlight;
     }
     leis::waitIdle(device);
+    leis::destroyTimelineSemaphore(timeline);
     leis::destroyGpuHeap(heap);
-    leis::destroyPSO(trianglePSO);
+    leis::destroyPSO(quadPSO);
     leis::destroyDevice(init.device);
     lw::closeWindow(window);
     return 0;

@@ -332,6 +332,12 @@ namespace leis {
         VkPipelineBindPoint bindPoint = VK_PIPELINE_BIND_POINT_MAX_ENUM;
     };
 
+    struct TimelineSemaphore
+    {
+        Device* device = nullptr;
+        VkSemaphore handle = VK_NULL_HANDLE;
+    };
+
     struct GpuHeapOwner
     {
         Device* device = nullptr;
@@ -800,8 +806,9 @@ namespace leis {
     void submitAndPresent(Device* device, Span<CommandBuffer* const> cmds, TimelinePoint completion)
     {
         Swapchain& swapchain = device->swapchain;
-        assert(swapchain.acquired && cmds.size > 0 && cmds.size == device->activeCommandBuffer);
         PresentContext& ctx = device->presentContexts[device->nextPresentContext];
+        assert(swapchain.acquired && cmds.size > 0 && cmds.size == device->activeCommandBuffer);
+        assert(completion.semaphore && completion.semaphore->device == device);
 
         const VkImageLayout oldLayout = swapchain.imageInGeneral ? VK_IMAGE_LAYOUT_GENERAL : swapchain.presented[swapchain.imageIndex] ? VK_IMAGE_LAYOUT_PRESENT_SRC_KHR : VK_IMAGE_LAYOUT_UNDEFINED;
         transitionImage(cmds.data[cmds.size - 1]->handle, swapchain.images[swapchain.imageIndex], VK_IMAGE_ASPECT_COLOR_BIT, oldLayout, VK_IMAGE_LAYOUT_PRESENT_SRC_KHR);
@@ -821,43 +828,57 @@ namespace leis {
         }
         device->activeCommandBuffer = 0;
 
-        VkSemaphoreSubmitInfo waitInfo = {};
-        waitInfo.sType = VK_STRUCTURE_TYPE_SEMAPHORE_SUBMIT_INFO;
-        waitInfo.semaphore = ctx.aquired;
-        waitInfo.stageMask = VK_PIPELINE_STAGE_2_ALL_COMMANDS_BIT;
+        const VkSemaphoreSubmitInfo waitInfo = {
+            .sType = VK_STRUCTURE_TYPE_SEMAPHORE_SUBMIT_INFO,
+            .semaphore = ctx.aquired,
+            .stageMask = VK_PIPELINE_STAGE_2_ALL_COMMANDS_BIT,
+        };
 
-        VkSemaphoreSubmitInfo signalInfos[2] = {};
-        signalInfos[0].sType = VK_STRUCTURE_TYPE_SEMAPHORE_SUBMIT_INFO;
-        signalInfos[0].semaphore = device->retirement;
-        signalInfos[0].value = device->retirementValue;
-        signalInfos[0].stageMask = VK_PIPELINE_STAGE_2_ALL_COMMANDS_BIT;
+        const VkSemaphoreSubmitInfo signalInfos[3] = {
+            {
+                .sType = VK_STRUCTURE_TYPE_SEMAPHORE_SUBMIT_INFO,
+                .semaphore = completion.semaphore->handle,
+                .value = completion.value,
+                .stageMask = VK_PIPELINE_STAGE_2_ALL_COMMANDS_BIT,
+            },
+            {
+                .sType = VK_STRUCTURE_TYPE_SEMAPHORE_SUBMIT_INFO,
+                .semaphore = device->retirement,
+                .value = device->retirementValue,
+                .stageMask = VK_PIPELINE_STAGE_2_ALL_COMMANDS_BIT,
+            },
+            {
+                .sType = VK_STRUCTURE_TYPE_SEMAPHORE_SUBMIT_INFO,
+                .semaphore = ctx.rendered,
+                .stageMask = VK_PIPELINE_STAGE_2_ALL_COMMANDS_BIT,
+            },
+        };
 
-        signalInfos[1].sType = VK_STRUCTURE_TYPE_SEMAPHORE_SUBMIT_INFO;
-        signalInfos[1].semaphore = ctx.rendered;
-        signalInfos[1].stageMask = VK_PIPELINE_STAGE_2_ALL_COMMANDS_BIT;
-
-        VkSubmitInfo2 submitInfo = {};
-        submitInfo.sType = VK_STRUCTURE_TYPE_SUBMIT_INFO_2;
-        submitInfo.waitSemaphoreInfoCount = 1;
-        submitInfo.pWaitSemaphoreInfos = &waitInfo;
-        submitInfo.commandBufferInfoCount = static_cast<uint32>(cmds.size);
-        submitInfo.pCommandBufferInfos = cmdInfos;
-        submitInfo.signalSemaphoreInfoCount = 2;
-        submitInfo.pSignalSemaphoreInfos = signalInfos;
+        const VkSubmitInfo2 submitInfo = {
+            .sType = VK_STRUCTURE_TYPE_SUBMIT_INFO_2,
+            .waitSemaphoreInfoCount = 1,
+            .pWaitSemaphoreInfos = &waitInfo,
+            .commandBufferInfoCount = static_cast<uint32>(cmds.size),
+            .pCommandBufferInfos = cmdInfos,
+            .signalSemaphoreInfoCount = 3,
+            .pSignalSemaphoreInfos = signalInfos,
+        };
         assertVk(vkQueueSubmit2(device->queue, 1, &submitInfo, VK_NULL_HANDLE));
 
-        VkSwapchainPresentFenceInfoKHR presentFenceInfo = {};
-        presentFenceInfo.sType = VK_STRUCTURE_TYPE_SWAPCHAIN_PRESENT_FENCE_INFO_KHR;
-        presentFenceInfo.swapchainCount = 1;
-        presentFenceInfo.pFences = &ctx.presented;
-        VkPresentInfoKHR presentInfo = {};
-        presentInfo.sType = VK_STRUCTURE_TYPE_PRESENT_INFO_KHR;
-        presentInfo.pNext = &presentFenceInfo;
-        presentInfo.swapchainCount = 1;
-        presentInfo.waitSemaphoreCount = 1;
-        presentInfo.pWaitSemaphores = &ctx.rendered;
-        presentInfo.pSwapchains = &swapchain.handle;
-        presentInfo.pImageIndices = &swapchain.imageIndex;
+        const VkSwapchainPresentFenceInfoKHR presentFenceInfo = {
+            .sType = VK_STRUCTURE_TYPE_SWAPCHAIN_PRESENT_FENCE_INFO_KHR,
+            .swapchainCount = 1,
+            .pFences = &ctx.presented,
+        };
+        const VkPresentInfoKHR presentInfo = {
+            .sType = VK_STRUCTURE_TYPE_PRESENT_INFO_KHR,
+            .pNext = &presentFenceInfo,
+            .waitSemaphoreCount = 1,
+            .pWaitSemaphores = &ctx.rendered,
+            .swapchainCount = 1,
+            .pSwapchains = &swapchain.handle,
+            .pImageIndices = &swapchain.imageIndex,
+        };
         VkResult result = vkQueuePresentKHR(device->queue, &presentInfo);
         ctx.presentPending = true;
         swapchain.acquired = false;
@@ -868,8 +889,39 @@ namespace leis {
             swapchain.recreate = true;
         else
             assertVk(result);
+    }
 
-        (void)completion;
+    TimelineSemaphore* createTimelineSemaphore(Device* device, uint64 initialValue)
+    {
+        const VkSemaphoreTypeCreateInfo typeInfo = {
+            .sType = VK_STRUCTURE_TYPE_SEMAPHORE_TYPE_CREATE_INFO,
+            .semaphoreType = VK_SEMAPHORE_TYPE_TIMELINE,
+            .initialValue = initialValue,
+        };
+        const VkSemaphoreCreateInfo semaphoreInfo = {
+            .sType = VK_STRUCTURE_TYPE_SEMAPHORE_CREATE_INFO,
+            .pNext = &typeInfo,
+        };
+        TimelineSemaphore* result = new TimelineSemaphore{ .device = device };
+        requireVk(vkCreateSemaphore(device->device, &semaphoreInfo, nullptr, &result->handle));
+        return result;
+    }
+
+    void destroyTimelineSemaphore(TimelineSemaphore* semaphore)
+    {
+        vkDestroySemaphore(semaphore->device->device, semaphore->handle, nullptr);
+        delete semaphore;
+    }
+
+    void waitTimeline(TimelinePoint point)
+    {
+        const VkSemaphoreWaitInfo waitInfo = {
+            .sType = VK_STRUCTURE_TYPE_SEMAPHORE_WAIT_INFO,
+            .semaphoreCount = 1,
+            .pSemaphores = &point.semaphore->handle,
+            .pValues = &point.value,
+        };
+        assertVk(vkWaitSemaphores(point.semaphore->device->device, &waitInfo, ~0ull));
     }
 
     PSO* createGraphicsPSO(Device* device, const GraphicsPSODesc& desc)
@@ -1085,32 +1137,37 @@ namespace leis {
                 transitionImage(cmd->handle, swapchain.images[swapchain.imageIndex], VK_IMAGE_ASPECT_COLOR_BIT, oldLayout, VK_IMAGE_LAYOUT_GENERAL);
                 swapchain.imageInGeneral = true;
             }
-            attachments[i].sType = VK_STRUCTURE_TYPE_RENDERING_ATTACHMENT_INFO;
-            attachments[i].imageView = color.view->handle;
-            attachments[i].imageLayout = VK_IMAGE_LAYOUT_GENERAL;
-            attachments[i].loadOp = static_cast<VkAttachmentLoadOp>(color.load);
-            attachments[i].storeOp = static_cast<VkAttachmentStoreOp>(color.store);
-            attachments[i].clearValue.color = { .float32 = { color.clear.r, color.clear.g, color.clear.b, color.clear.a } };
+            attachments[i] = {
+                .sType = VK_STRUCTURE_TYPE_RENDERING_ATTACHMENT_INFO,
+                .imageView = color.view->handle,
+                .imageLayout = VK_IMAGE_LAYOUT_GENERAL,
+                .loadOp = static_cast<VkAttachmentLoadOp>(color.load),
+                .storeOp = static_cast<VkAttachmentStoreOp>(color.store),
+                .clearValue = { .color = { .float32 = { color.clear.r, color.clear.g, color.clear.b, color.clear.a } } },
+            };
         }
 
         const RenderView* area = desc.colors.data[0].view;
-        VkRenderingInfo renderingInfo = {};
-        renderingInfo.sType = VK_STRUCTURE_TYPE_RENDERING_INFO;
-        renderingInfo.renderArea.extent = { .width = area->width, .height = area->height };
-        renderingInfo.layerCount = 1;
-        renderingInfo.colorAttachmentCount = static_cast<uint32>(desc.colors.size);
-        renderingInfo.pColorAttachments = attachments;
+        const VkRenderingInfo renderingInfo = {
+            .sType = VK_STRUCTURE_TYPE_RENDERING_INFO,
+            .renderArea{ .extent = { .width = area->width, .height = area->height } },
+            .layerCount = 1,
+            .colorAttachmentCount = static_cast<uint32>(desc.colors.size),
+            .pColorAttachments = attachments,
+        };
         vkCmdBeginRendering(cmd->handle, &renderingInfo);
 
-        VkViewport viewport = {};
-        viewport.width = static_cast<float>(area->width);
-        viewport.height = static_cast<float>(area->height);
-        viewport.maxDepth = 1.0f;
+        const VkViewport viewport = {
+            .width = static_cast<float>(area->width),
+            .height = static_cast<float>(area->height),
+            .maxDepth = 1.0f,
+        };
         vkCmdSetViewportWithCount(cmd->handle, 1, &viewport);
 
-        VkRect2D scissor = {};
-        scissor.offset = { .x = 0, .y = 0 };
-        scissor.extent = { .width = area->width, .height = area->height };
+        const VkRect2D scissor = {
+            .offset = { .x = 0, .y = 0 },
+            .extent = { .width = area->width, .height = area->height },
+        };
         vkCmdSetScissorWithCount(cmd->handle, 1, &scissor);
     }
 

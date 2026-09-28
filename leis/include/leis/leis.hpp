@@ -178,6 +178,10 @@ namespace leis {
     [[nodiscard]] SwapchainFrame acquire(Device* device);
     void submitAndPresent(Device* device, Span<CommandBuffer* const> cmds, TimelinePoint completion);
 
+    [[nodiscard]] TimelineSemaphore* createTimelineSemaphore(Device* device, uint64 initialValue = 0);
+    void destroyTimelineSemaphore(TimelineSemaphore* semaphore);
+    void waitTimeline(TimelinePoint point);
+
     [[nodiscard]] PSO* createGraphicsPSO(Device* device, const GraphicsPSODesc& desc);
     void destroyPSO(PSO* pso);
 
