@@ -5,6 +5,13 @@
 
 namespace leis {
 
+    struct uint32x3
+    {
+        uint32 x = 0;
+        uint32 y = 0;
+        uint32 z = 0;
+    };
+
     struct Device;
     struct Texture;
     struct RenderView;
@@ -74,6 +81,38 @@ namespace leis {
         SRC_ALPHA_SATURATE,
     };
 
+    enum stage : uint64
+    {
+        Stage_None = 0,
+        Stage_Vertex = 1ull << 0,
+        Stage_Fragment = 1ull << 1,
+        Stage_ColorOutput = 1ull << 2,
+        Stage_Compute = 1ull << 3,
+        Stage_Transfer = 1ull << 4,
+        Stage_AllCommands = 1ull << 5,
+    };
+    constexpr stage operator|(stage Lhs, stage Rhs)
+    {
+        return static_cast<stage>(static_cast<uint64>(Lhs) | static_cast<uint64>(Rhs));
+    }
+
+    enum access : uint64
+    {
+        Access_None = 0,
+        Access_IndirectCommandRead = 1ull << 0,
+        Access_TransferWrite = 1ull << 1,
+        Access_ShaderRead = 1ull << 2,
+        Access_ShaderWrite = 1ull << 3,
+        Access_ColorRead = 1ull << 4,
+        Access_ColorWrite = 1ull << 5,
+        Access_DepthStencilRead = 1ull << 6,
+        Access_DepthStencilWrite = 1ull << 7,
+    };
+    constexpr access operator|(access Lhs, access Rhs)
+    {
+        return static_cast<access>(static_cast<uint64>(Lhs) | static_cast<uint64>(Rhs));
+    }
+
     struct DeviceInit
     {
         Device* device = nullptr;
@@ -107,7 +146,7 @@ namespace leis {
         uint64 value = 0;
     };
 
-    struct ClearColor
+    struct clear_color
     {
         float r = 0.0f;
         float g = 0.0f;
@@ -120,7 +159,7 @@ namespace leis {
         RenderView* view = nullptr;
         LoadOp load = LoadOp::LOAD;
         StoreOp store = StoreOp::STORE;
-        ClearColor clear = {};
+        clear_color Clear = {};
     };
 
     struct RenderingDesc
@@ -156,6 +195,11 @@ namespace leis {
         Span<const ColorTargetDesc> colorTargets = {};
     };
 
+    struct ComputePSODesc
+    {
+        Span<const uint32> computeSpirv = {};
+    };
+
     template<typename T> struct GpuCpuRange
     {
         T* cpu = nullptr;
@@ -176,22 +220,27 @@ namespace leis {
     void waitIdle(Device* device);
 
     [[nodiscard]] SwapchainFrame acquire(Device* device);
-    void submitAndPresent(Device* device, Span<CommandBuffer* const> cmds, TimelinePoint completion);
+    void SubmitAndPresent(Device* device, Span<CommandBuffer* const> cmds, TimelinePoint completion);
 
     [[nodiscard]] TimelineSemaphore* createTimelineSemaphore(Device* device, uint64 initialValue = 0);
     void destroyTimelineSemaphore(TimelineSemaphore* semaphore);
     void waitTimeline(TimelinePoint point);
 
     [[nodiscard]] PSO* createGraphicsPSO(Device* device, const GraphicsPSODesc& desc);
+    [[nodiscard]] PSO* createComputePSO(Device* device, const ComputePSODesc& desc);
     void destroyPSO(PSO* pso);
 
     [[nodiscard]] GpuHeap createGpuHeap(Device* device, uint64 byteCount);
     void destroyGpuHeap(const GpuHeap& heap);
 
     [[nodiscard]] CommandBuffer* beginCommands(Device* device);
-    void beginRendering(CommandBuffer* cmd, const RenderingDesc& desc);
-    void endRendering(CommandBuffer* cmd);
-    void bindPSO(CommandBuffer* cmd, const PSO* pso);
-    void draw(CommandBuffer* cmd, ByteSpan constants, uint32 vertexCount, uint32 instanceCount = 1, uint32 firstVertex = 0, uint32 firstInstance = 0);
+
+    void Barrier(CommandBuffer* Cmd, stage Before, access BeforeAccess, stage After, access AfterAccess);
+
+    void BeginRendering(CommandBuffer* cmd, const RenderingDesc& desc);
+    void EndRendering(CommandBuffer* cmd);
+    void BindPSO(CommandBuffer* cmd, const PSO* pso);
+    void Draw(CommandBuffer* cmd, ByteSpan constants, uint32 vertexCount, uint32 instanceCount = 1, uint32 firstVertex = 0, uint32 firstInstance = 0);
+    void Dispatch(CommandBuffer* Cmd, ByteSpan Constants, uint32x3 GroupCount);
 
 } // namespace leis

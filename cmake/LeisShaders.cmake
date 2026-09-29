@@ -11,7 +11,8 @@ set(LEIS_SLANG_FLAGS
     -I ${PROJECT_SOURCE_DIR}/leis/include
 )
 
-# Compiles vertexMain and fragmentMain of <source> into <stem>.vert.spv and <stem>.frag.spv next to the target's executable.
+# Compiles each listed stage (vertex, fragment, compute) of <source> into <stem>.vert/.frag/.comp.spv next to the target's executable.
+# Entry points are vertexMain, fragmentMain and computeMain.
 function(leis_add_shader target source)
     get_filename_component(source_path ${source} ABSOLUTE)
     get_filename_component(source_dir ${source_path} DIRECTORY)
@@ -21,13 +22,18 @@ function(leis_add_shader target source)
     file(GLOB shaderHeaders ${source_dir}/*.h ${PROJECT_SOURCE_DIR}/leis/include/leis/shader_types.h)
 
     set(outputs)
-    foreach(stage vertex fragment)
+    foreach(stage ${ARGN})
         if(stage STREQUAL "vertex")
             set(entry vertexMain)
             set(extension vert)
-        else()
+        elseif(stage STREQUAL "fragment")
             set(entry fragmentMain)
             set(extension frag)
+        elseif(stage STREQUAL "compute")
+            set(entry computeMain)
+            set(extension comp)
+        else()
+            message(FATAL_ERROR "leis_add_shader: unknown stage '${stage}'")
         endif()
         set(output ${output_dir}/${stem}.${extension}.spv)
         add_custom_command(

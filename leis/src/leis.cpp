@@ -256,6 +256,46 @@ namespace leis {
             return factor == BlendFactor::SRC_ALPHA_SATURATE ? VK_BLEND_FACTOR_SRC_ALPHA_SATURATE : static_cast<VkBlendFactor>(factor);
         }
 
+        constexpr VkPipelineStageFlags2 ToVk(stage Stages)
+        {
+            VkPipelineStageFlags2 Result = 0;
+            if (Stages & stage::Stage_Vertex)
+                Result |= VK_PIPELINE_STAGE_2_VERTEX_SHADER_BIT;
+            if (Stages & stage::Stage_Fragment)
+                Result |= VK_PIPELINE_STAGE_2_FRAGMENT_SHADER_BIT;
+            if (Stages & stage::Stage_ColorOutput)
+                Result |= VK_PIPELINE_STAGE_2_COLOR_ATTACHMENT_OUTPUT_BIT;
+            if (Stages & stage::Stage_Compute)
+                Result |= VK_PIPELINE_STAGE_2_COMPUTE_SHADER_BIT;
+            if (Stages & stage::Stage_Transfer)
+                Result |= VK_PIPELINE_STAGE_2_COPY_BIT;
+            if (Stages & stage::Stage_AllCommands)
+                Result |= VK_PIPELINE_STAGE_2_ALL_COMMANDS_BIT;
+            return Result;
+        };
+
+        constexpr VkAccessFlags2 ToVk(access Accesses)
+        {
+            VkAccessFlags2 Result = 0;
+            if (Accesses & access::Access_IndirectCommandRead)
+                Result |= VK_ACCESS_2_INDIRECT_COMMAND_READ_BIT;
+            if (Accesses & access::Access_TransferWrite)
+                Result |= VK_ACCESS_2_TRANSFER_WRITE_BIT;
+            if (Accesses & access::Access_ShaderRead)
+                Result |= VK_ACCESS_2_SHADER_STORAGE_READ_BIT | VK_ACCESS_2_SHADER_SAMPLED_READ_BIT;
+            if (Accesses & access::Access_ShaderWrite)
+                Result |= VK_ACCESS_2_SHADER_STORAGE_WRITE_BIT;
+            if (Accesses & access::Access_ColorRead)
+                Result |= VK_ACCESS_2_COLOR_ATTACHMENT_READ_BIT;
+            if (Accesses & access::Access_ColorWrite)
+                Result |= VK_ACCESS_2_COLOR_ATTACHMENT_WRITE_BIT;
+            if (Accesses & access::Access_DepthStencilRead)
+                Result |= VK_ACCESS_2_DEPTH_STENCIL_ATTACHMENT_READ_BIT;
+            if (Accesses & access::Access_DepthStencilWrite)
+                Result |= VK_ACCESS_2_DEPTH_STENCIL_ATTACHMENT_WRITE_BIT;
+            return Result;
+        }
+
         void transitionImage(VkCommandBuffer cmd, VkImage image, VkImageAspectFlags aspect, VkImageLayout oldLayout, VkImageLayout newLayout)
         {
             VkImageMemoryBarrier2 barrier = {};
@@ -803,7 +843,7 @@ namespace leis {
         return { .view = &device->swapchain.views[swapchain.imageIndex], .extentX = device->swapchain.extentX, .extentY = device->swapchain.extentY };
     }
 
-    void submitAndPresent(Device* device, Span<CommandBuffer* const> cmds, TimelinePoint completion)
+    void SubmitAndPresent(Device* device, Span<CommandBuffer* const> cmds, TimelinePoint completion)
     {
         Swapchain& swapchain = device->swapchain;
         PresentContext& ctx = device->presentContexts[device->nextPresentContext];
@@ -928,116 +968,166 @@ namespace leis {
     {
         assert(desc.colorTargets.size > 0 && desc.colorTargets.size <= kMaxColorAttachment);
 
-        VkShaderModuleCreateInfo vertModuleInfo = {};
-        vertModuleInfo.sType = VK_STRUCTURE_TYPE_SHADER_MODULE_CREATE_INFO;
-        vertModuleInfo.codeSize = desc.vertexSpirv.size * sizeof(uint32);
-        vertModuleInfo.pCode = desc.vertexSpirv.data;
-        VkShaderModuleCreateInfo fragModuleInfo = {};
-        fragModuleInfo.sType = VK_STRUCTURE_TYPE_SHADER_MODULE_CREATE_INFO;
-        fragModuleInfo.codeSize = desc.fragmentSpirv.size * sizeof(uint32);
-        fragModuleInfo.pCode = desc.fragmentSpirv.data;
-        VkPipelineShaderStageCreateInfo stageInfo[2] = {};
-        stageInfo[0].sType = VK_STRUCTURE_TYPE_PIPELINE_SHADER_STAGE_CREATE_INFO;
-        stageInfo[0].pNext = &vertModuleInfo;
-        stageInfo[0].stage = VK_SHADER_STAGE_VERTEX_BIT;
-        stageInfo[0].pName = "vertexMain";
-        stageInfo[1].sType = VK_STRUCTURE_TYPE_PIPELINE_SHADER_STAGE_CREATE_INFO;
-        stageInfo[1].pNext = &fragModuleInfo;
-        stageInfo[1].stage = VK_SHADER_STAGE_FRAGMENT_BIT;
-        stageInfo[1].pName = "fragmentMain";
+        const VkShaderModuleCreateInfo vertModuleInfo = {
+            .sType = VK_STRUCTURE_TYPE_SHADER_MODULE_CREATE_INFO,
+            .codeSize = desc.vertexSpirv.size * sizeof(uint32),
+            .pCode = desc.vertexSpirv.data,
+        };
+        const VkShaderModuleCreateInfo fragModuleInfo = {
+            .sType = VK_STRUCTURE_TYPE_SHADER_MODULE_CREATE_INFO,
+            .codeSize = desc.fragmentSpirv.size * sizeof(uint32),
+            .pCode = desc.fragmentSpirv.data,
+        };
+        const VkPipelineShaderStageCreateInfo stageInfo[2] = {
+            {
+                .sType = VK_STRUCTURE_TYPE_PIPELINE_SHADER_STAGE_CREATE_INFO,
+                .pNext = &vertModuleInfo,
+                .stage = VK_SHADER_STAGE_VERTEX_BIT,
+                .pName = "vertexMain",
+            },
+            {
+                .sType = VK_STRUCTURE_TYPE_PIPELINE_SHADER_STAGE_CREATE_INFO,
+                .pNext = &fragModuleInfo,
+                .stage = VK_SHADER_STAGE_FRAGMENT_BIT,
+                .pName = "fragmentMain",
+            },
+        };
 
-        VkPipelineVertexInputStateCreateInfo vertexInputInfo = {};
-        vertexInputInfo.sType = VK_STRUCTURE_TYPE_PIPELINE_VERTEX_INPUT_STATE_CREATE_INFO;
+        const VkPipelineVertexInputStateCreateInfo vertexInputInfo = {
+            .sType = VK_STRUCTURE_TYPE_PIPELINE_VERTEX_INPUT_STATE_CREATE_INFO,
+        };
 
-        VkPipelineInputAssemblyStateCreateInfo inputAssemblyInfo = {};
-        inputAssemblyInfo.sType = VK_STRUCTURE_TYPE_PIPELINE_INPUT_ASSEMBLY_STATE_CREATE_INFO;
-        inputAssemblyInfo.topology = VK_PRIMITIVE_TOPOLOGY_TRIANGLE_LIST;
+        const VkPipelineInputAssemblyStateCreateInfo inputAssemblyInfo = {
+            .sType = VK_STRUCTURE_TYPE_PIPELINE_INPUT_ASSEMBLY_STATE_CREATE_INFO,
+            .topology = VK_PRIMITIVE_TOPOLOGY_TRIANGLE_LIST,
+        };
 
-        VkPipelineViewportStateCreateInfo viewportInfo = {};
-        viewportInfo.sType = VK_STRUCTURE_TYPE_PIPELINE_VIEWPORT_STATE_CREATE_INFO;
+        const VkPipelineViewportStateCreateInfo viewportInfo = {
+            .sType = VK_STRUCTURE_TYPE_PIPELINE_VIEWPORT_STATE_CREATE_INFO,
+        };
 
-        VkPipelineRasterizationStateCreateInfo rasterizationInfo = {};
-        rasterizationInfo.sType = VK_STRUCTURE_TYPE_PIPELINE_RASTERIZATION_STATE_CREATE_INFO;
-        rasterizationInfo.polygonMode = VK_POLYGON_MODE_FILL;
-        rasterizationInfo.cullMode = VK_CULL_MODE_NONE;
-        rasterizationInfo.frontFace = VK_FRONT_FACE_COUNTER_CLOCKWISE;
-        rasterizationInfo.lineWidth = 1.0f;
+        const VkPipelineRasterizationStateCreateInfo rasterizationInfo = {
+            .sType = VK_STRUCTURE_TYPE_PIPELINE_RASTERIZATION_STATE_CREATE_INFO,
+            .polygonMode = VK_POLYGON_MODE_FILL,
+            .cullMode = VK_CULL_MODE_NONE,
+            .frontFace = VK_FRONT_FACE_COUNTER_CLOCKWISE,
+            .lineWidth = 1.0f,
+        };
 
-        VkPipelineMultisampleStateCreateInfo multisampleInfo = {};
-        multisampleInfo.sType = VK_STRUCTURE_TYPE_PIPELINE_MULTISAMPLE_STATE_CREATE_INFO;
-        multisampleInfo.rasterizationSamples = VK_SAMPLE_COUNT_1_BIT;
+        const VkPipelineMultisampleStateCreateInfo multisampleInfo = {
+            .sType = VK_STRUCTURE_TYPE_PIPELINE_MULTISAMPLE_STATE_CREATE_INFO,
+            .rasterizationSamples = VK_SAMPLE_COUNT_1_BIT,
+        };
 
         VkPipelineColorBlendAttachmentState blendAttachments[kMaxColorAttachment] = {};
         VkFormat colorFormats[kMaxColorAttachment] = {};
         for (size_t i = 0; i < desc.colorTargets.size; ++i)
         {
             const ColorTargetDesc& target = desc.colorTargets.data[i];
-            VkPipelineColorBlendAttachmentState& blendAttachment = blendAttachments[i];
-            blendAttachment.blendEnable = target.blend.enabled ? VK_TRUE : VK_FALSE;
-            blendAttachment.srcColorBlendFactor = toVk(target.blend.color.src);
-            blendAttachment.dstColorBlendFactor = toVk(target.blend.color.dst);
-            blendAttachment.colorBlendOp = static_cast<VkBlendOp>(target.blend.color.op);
-            blendAttachment.srcAlphaBlendFactor = toVk(target.blend.alpha.src);
-            blendAttachment.dstAlphaBlendFactor = toVk(target.blend.alpha.dst);
-            blendAttachment.alphaBlendOp = static_cast<VkBlendOp>(target.blend.alpha.op);
-            blendAttachment.colorWriteMask = target.writeMask;
+            blendAttachments[i] = {
+                .blendEnable = target.blend.enabled ? VK_TRUE : VK_FALSE,
+                .srcColorBlendFactor = toVk(target.blend.color.src),
+                .dstColorBlendFactor = toVk(target.blend.color.dst),
+                .colorBlendOp = static_cast<VkBlendOp>(target.blend.color.op),
+                .srcAlphaBlendFactor = toVk(target.blend.alpha.src),
+                .dstAlphaBlendFactor = toVk(target.blend.alpha.dst),
+                .alphaBlendOp = static_cast<VkBlendOp>(target.blend.alpha.op),
+                .colorWriteMask = target.writeMask,
+            };
             colorFormats[i] = toVk(target.format);
         }
-        VkPipelineColorBlendStateCreateInfo colorBlendInfo = {};
-        colorBlendInfo.sType = VK_STRUCTURE_TYPE_PIPELINE_COLOR_BLEND_STATE_CREATE_INFO;
-        colorBlendInfo.attachmentCount = static_cast<uint32>(desc.colorTargets.size);
-        colorBlendInfo.pAttachments = blendAttachments;
+        const VkPipelineColorBlendStateCreateInfo colorBlendInfo = {
+            .sType = VK_STRUCTURE_TYPE_PIPELINE_COLOR_BLEND_STATE_CREATE_INFO,
+            .attachmentCount = static_cast<uint32>(desc.colorTargets.size),
+            .pAttachments = blendAttachments,
+        };
 
-        VkPipelineDepthStencilStateCreateInfo depthStencilInfo = {};
-        depthStencilInfo.sType = VK_STRUCTURE_TYPE_PIPELINE_DEPTH_STENCIL_STATE_CREATE_INFO;
+        const VkPipelineDepthStencilStateCreateInfo depthStencilInfo = {
+            .sType = VK_STRUCTURE_TYPE_PIPELINE_DEPTH_STENCIL_STATE_CREATE_INFO,
+        };
 
-        VkDynamicState dynamicStates[2] = {};
-        dynamicStates[0] = VK_DYNAMIC_STATE_VIEWPORT_WITH_COUNT;
-        dynamicStates[1] = VK_DYNAMIC_STATE_SCISSOR_WITH_COUNT;
+        const VkDynamicState dynamicStates[2] = {
+            VK_DYNAMIC_STATE_VIEWPORT_WITH_COUNT,
+            VK_DYNAMIC_STATE_SCISSOR_WITH_COUNT,
+        };
 
-        VkPipelineDynamicStateCreateInfo dynamicInfo = {};
-        dynamicInfo.sType = VK_STRUCTURE_TYPE_PIPELINE_DYNAMIC_STATE_CREATE_INFO;
-        dynamicInfo.dynamicStateCount = 2;
-        dynamicInfo.pDynamicStates = dynamicStates;
+        const VkPipelineDynamicStateCreateInfo dynamicInfo = {
+            .sType = VK_STRUCTURE_TYPE_PIPELINE_DYNAMIC_STATE_CREATE_INFO,
+            .dynamicStateCount = 2,
+            .pDynamicStates = dynamicStates,
+        };
 
-        VkPipelineRenderingCreateInfo renderingInfo = {};
-        renderingInfo.sType = VK_STRUCTURE_TYPE_PIPELINE_RENDERING_CREATE_INFO;
-        renderingInfo.colorAttachmentCount = static_cast<uint32>(desc.colorTargets.size);
-        renderingInfo.pColorAttachmentFormats = colorFormats;
+        const VkPipelineRenderingCreateInfo renderingInfo = {
+            .sType = VK_STRUCTURE_TYPE_PIPELINE_RENDERING_CREATE_INFO,
+            .colorAttachmentCount = static_cast<uint32>(desc.colorTargets.size),
+            .pColorAttachmentFormats = colorFormats,
+        };
 
-        VkPipelineCreateFlags2CreateInfo flagInfo = {};
-        flagInfo.sType = VK_STRUCTURE_TYPE_PIPELINE_CREATE_FLAGS_2_CREATE_INFO;
-        flagInfo.pNext = &renderingInfo;
-        flagInfo.flags = VK_PIPELINE_CREATE_2_DESCRIPTOR_HEAP_BIT_EXT;
+        const VkPipelineCreateFlags2CreateInfo flagInfo = {
+            .sType = VK_STRUCTURE_TYPE_PIPELINE_CREATE_FLAGS_2_CREATE_INFO,
+            .pNext = &renderingInfo,
+            .flags = VK_PIPELINE_CREATE_2_DESCRIPTOR_HEAP_BIT_EXT,
+        };
 
-        VkGraphicsPipelineCreateInfo pipelineInfo = {};
-        pipelineInfo.sType = VK_STRUCTURE_TYPE_GRAPHICS_PIPELINE_CREATE_INFO;
-        pipelineInfo.pNext = &flagInfo;
-        pipelineInfo.stageCount = 2;
-        pipelineInfo.pStages = stageInfo;
-        pipelineInfo.pVertexInputState = &vertexInputInfo;
-        pipelineInfo.pInputAssemblyState = &inputAssemblyInfo;
-        pipelineInfo.pViewportState = &viewportInfo;
-        pipelineInfo.pRasterizationState = &rasterizationInfo;
-        pipelineInfo.pMultisampleState = &multisampleInfo;
-        pipelineInfo.pDepthStencilState = &depthStencilInfo;
-        pipelineInfo.pColorBlendState = &colorBlendInfo;
-        pipelineInfo.pDynamicState = &dynamicInfo;
-        pipelineInfo.basePipelineIndex = -1;
+        const VkGraphicsPipelineCreateInfo pipelineInfo = {
+            .sType = VK_STRUCTURE_TYPE_GRAPHICS_PIPELINE_CREATE_INFO,
+            .pNext = &flagInfo,
+            .stageCount = 2,
+            .pStages = stageInfo,
+            .pVertexInputState = &vertexInputInfo,
+            .pInputAssemblyState = &inputAssemblyInfo,
+            .pViewportState = &viewportInfo,
+            .pRasterizationState = &rasterizationInfo,
+            .pMultisampleState = &multisampleInfo,
+            .pDepthStencilState = &depthStencilInfo,
+            .pColorBlendState = &colorBlendInfo,
+            .pDynamicState = &dynamicInfo,
+            .basePipelineIndex = -1,
+        };
 
-        VkPipeline handle = VK_NULL_HANDLE;
-        const VkResult result = vkCreateGraphicsPipelines(device->device, nullptr, 1, &pipelineInfo, nullptr, &handle);
+        VkPipeline pipeline = VK_NULL_HANDLE;
+        const VkResult result = vkCreateGraphicsPipelines(device->device, nullptr, 1, &pipelineInfo, nullptr, &pipeline);
         if (result != VK_SUCCESS)
         {
             fprintf(stderr, "createGraphicsPSO: vkCreateGraphicsPipelines failed with %s (%d)\n", toString(result), static_cast<int32>(result));
             return nullptr;
         }
 
-        PSO* pso = new PSO{};
-        pso->device = device;
-        pso->handle = handle;
-        pso->bindPoint = VK_PIPELINE_BIND_POINT_GRAPHICS;
-        return pso;
+        return new PSO{ .device = device, .handle = pipeline, .bindPoint = VK_PIPELINE_BIND_POINT_GRAPHICS };
+    }
+
+    PSO* createComputePSO(Device* device, const ComputePSODesc& desc)
+    {
+        const VkShaderModuleCreateInfo computeModuleInfo = {
+            .sType = VK_STRUCTURE_TYPE_SHADER_MODULE_CREATE_INFO,
+            .codeSize = desc.computeSpirv.size * sizeof(uint32),
+            .pCode = desc.computeSpirv.data,
+        };
+        const VkPipelineShaderStageCreateInfo stageInfo = {
+            .sType = VK_STRUCTURE_TYPE_PIPELINE_SHADER_STAGE_CREATE_INFO,
+            .pNext = &computeModuleInfo,
+            .stage = VK_SHADER_STAGE_COMPUTE_BIT,
+            .pName = "computeMain",
+        };
+        const VkPipelineCreateFlags2CreateInfo flagsInfo = {
+            .sType = VK_STRUCTURE_TYPE_PIPELINE_CREATE_FLAGS_2_CREATE_INFO,
+            .flags = VK_PIPELINE_CREATE_2_DESCRIPTOR_HEAP_BIT_EXT,
+        };
+        const VkComputePipelineCreateInfo pipelineInfo = {
+            .sType = VK_STRUCTURE_TYPE_COMPUTE_PIPELINE_CREATE_INFO,
+            .pNext = &flagsInfo,
+            .stage = stageInfo,
+            .basePipelineIndex = -1,
+        };
+        VkPipeline pipeline = VK_NULL_HANDLE;
+        const VkResult result = vkCreateComputePipelines(device->device, VK_NULL_HANDLE, 1, &pipelineInfo, nullptr, &pipeline);
+        if (result != VK_SUCCESS)
+        {
+            fprintf(stderr, "createComputePSO: vkCreateComputePipelines failed with %s (%d)\n", toString(result), static_cast<int32>(result));
+            return nullptr;
+        }
+
+        return new PSO{ .device = device, .handle = pipeline, .bindPoint = VK_PIPELINE_BIND_POINT_COMPUTE };
     }
 
     void destroyPSO(PSO* pso)
@@ -1120,7 +1210,24 @@ namespace leis {
         return cmd;
     }
 
-    void beginRendering(CommandBuffer* cmd, const RenderingDesc& desc)
+    void Barrier(CommandBuffer* Cmd, stage Before, access BeforeAccess, stage After, access AfterAccess)
+    {
+        const VkMemoryBarrier2 MemoryBarrier = {
+            .sType = VK_STRUCTURE_TYPE_MEMORY_BARRIER_2,
+            .srcStageMask = ToVk(Before),
+            .srcAccessMask = ToVk(BeforeAccess),
+            .dstStageMask = ToVk(After),
+            .dstAccessMask = ToVk(AfterAccess),
+        };
+        const VkDependencyInfo DependencyInfo = {
+            .sType = VK_STRUCTURE_TYPE_DEPENDENCY_INFO,
+            .memoryBarrierCount = 1,
+            .pMemoryBarriers = &MemoryBarrier,
+        };
+        vkCmdPipelineBarrier2(Cmd->handle, &DependencyInfo);
+    }
+
+    void BeginRendering(CommandBuffer* cmd, const RenderingDesc& desc)
     {
         assert(desc.colors.size > 0 && desc.colors.size <= kMaxColorAttachment);
         Device* device = cmd->device;
@@ -1143,7 +1250,7 @@ namespace leis {
                 .imageLayout = VK_IMAGE_LAYOUT_GENERAL,
                 .loadOp = static_cast<VkAttachmentLoadOp>(color.load),
                 .storeOp = static_cast<VkAttachmentStoreOp>(color.store),
-                .clearValue = { .color = { .float32 = { color.clear.r, color.clear.g, color.clear.b, color.clear.a } } },
+                .clearValue = { .color = { .float32 = { color.Clear.r, color.Clear.g, color.Clear.b, color.Clear.a } } },
             };
         }
 
@@ -1171,20 +1278,26 @@ namespace leis {
         vkCmdSetScissorWithCount(cmd->handle, 1, &scissor);
     }
 
-    void endRendering(CommandBuffer* cmd)
+    void EndRendering(CommandBuffer* cmd)
     {
         vkCmdEndRendering(cmd->handle);
     }
 
-    void bindPSO(CommandBuffer* cmd, const PSO* pso)
+    void BindPSO(CommandBuffer* cmd, const PSO* pso)
     {
         vkCmdBindPipeline(cmd->handle, pso->bindPoint, pso->handle);
     }
 
-    void draw(CommandBuffer* cmd, ByteSpan constants, uint32 vertexCount, uint32 instanceCount, uint32 firstVertex, uint32 firstInstance)
+    void Draw(CommandBuffer* cmd, ByteSpan constants, uint32 vertexCount, uint32 instanceCount, uint32 firstVertex, uint32 firstInstance)
     {
         pushConstants(cmd, constants);
         vkCmdDraw(cmd->handle, vertexCount, instanceCount, firstVertex, firstInstance);
+    }
+
+    void Dispatch(CommandBuffer* Cmd, ByteSpan Constants, uint32x3 GroupCount)
+    {
+        pushConstants(Cmd, Constants);
+        vkCmdDispatch(Cmd->handle, GroupCount.x, GroupCount.y, GroupCount.z);
     }
 
 } // namespace leis

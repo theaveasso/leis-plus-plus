@@ -2,21 +2,21 @@
 
 #include <leis/shader_types.h>
 
-struct Quad
+struct quad
 {
-    float2 min;
-    float2 max;
-    uint32 color;
-    uint32 pad;
+    float2 Min;
+    float2 Max;
+    uint32 Color;
+    uint32 Pad;
 };
 
-struct QuadConstants
+struct quad_constants
 {
-    Quad* quads;
-    float2 passSize;
+    quad* Quads;
+    float2 PassSize;
 };
 
 #if !defined(__SLANG__)
-static_assert(sizeof(Quad) == 24);
-static_assert(sizeof(QuadConstants) == 16);
+static_assert(sizeof(quad) == 24);
+static_assert(sizeof(quad_constants) == 16);
 #endif
