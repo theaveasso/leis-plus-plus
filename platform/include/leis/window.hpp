@@ -5,13 +5,13 @@
 #include "leis/types.hpp"
 
 namespace leis::window {
-    void* openWindow(const char* title, uint32 width, uint32 height);
-    bool pumpWindow(void* window, Events& events);
-    void toggleFullscreen(void* window, bool fullscreen);
-    void closeWindow(void* window);
+    void* OpenWindow(const char* Title, u32 Width, u32 Height);
+    b32 PumpWindow(void* Window, events& Events);
+    void ToggleFullscreen(void* Window, b32 Fullscreen);
+    void CloseWindow(void* Window);
 
-    double timeSeconds();
-    const char* basePath();
+    r64 TimeSeconds();
+    const char* BasePath();
 
-    Span<byte> readFile(const char* relativePath);
+    span<byte> ReadFile(const char* RelativePath);
 } // namespace leis::window

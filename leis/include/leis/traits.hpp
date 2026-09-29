@@ -50,9 +50,9 @@ namespace detail {
     template<typename T> constexpr bool is_trivially_destructible_v = __is_trivially_destructible(T);
 #endif
 
-    template<typename T, size_t N> constexpr uint32 arrayCount(const T (&)[N])
+    template<typename T, size_t N> constexpr u32 arrayCount(const T (&)[N])
     {
-        return static_cast<uint32>(N);
+        return static_cast<u32>(N);
     }
 
 } // namespace detail

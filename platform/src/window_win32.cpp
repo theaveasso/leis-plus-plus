@@ -16,11 +16,11 @@
 
 namespace leis::window {
     namespace {
-        constexpr const wchar_t* windowClassName = L"LeisWindow";
-        constexpr DWORD windowedStyle = WS_OVERLAPPEDWINDOW;
+        constexpr const wchar_t* WINDOW_CLASS_NAME = L"LeisWindow";
+        constexpr DWORD WINDOWED_STYLE = WS_OVERLAPPEDWINDOW;
 
-        bool isFullscreen = false;
-        WINDOWPLACEMENT windowedPlacement{
+        b32 IsFullscreen = false;
+        WINDOWPLACEMENT WindowedPlacement{
             .length = sizeof(WINDOWPLACEMENT),
             .flags = 0,
             .showCmd = 0,
@@ -28,407 +28,405 @@ namespace leis::window {
             .ptMaxPosition = {},
             .rcNormalPosition = {},
         };
-        Events* currentEvents = nullptr;
-        uint32 pendingHighSurrogate = 0;
-        bool keepRestored = false;
+        events* CurrentEvents = nullptr;
+        u32 PendingHighSurrogate = 0;
+        b32 KeepRestored = false;
 
-        void pushEvent(const Event& event)
+        void PushEvent(const event& Event)
         {
-            if (!currentEvents)
+            if (!CurrentEvents)
                 return;
 
-            Events& events = *currentEvents;
-            if (event.type == EventType::MOUSE_MOVE && events.count > 0 && events.items[events.count - 1].type == EventType::MOUSE_MOVE)
+            events& Events = *CurrentEvents;
+            if (Event.Type == EventType_MouseMove && Events.Count > 0 && Events.Items[Events.Count - 1].Type == EventType_MouseMove)
             {
-                events.items[events.count - 1] = event;
+                Events.Items[Events.Count - 1] = Event;
                 return;
             }
-            if (events.count < MAX_EVENTS)
-                events.items[events.count++] = event;
+            if (Events.Count < MAX_EVENTS)
+                Events.Items[Events.Count++] = Event;
         }
 
-        constexpr Key keyFromLPARAM(LPARAM lparam)
+        constexpr key KeyFromLPARAM(LPARAM Lparam)
         {
-            const uint32 scan_code = ((lparam >> 16) & 0xFF) | (((lparam >> 24) & 1) << 8);
+            const u32 ScanCode = ((Lparam >> 16) & 0xFF) | (((Lparam >> 24) & 1) << 8);
 
-            switch (scan_code)
+            switch (ScanCode)
             {
-            case 0x01E: return Key::A;
-            case 0x030: return Key::B;
-            case 0x02E: return Key::C;
-            case 0x020: return Key::D;
-            case 0x012: return Key::E;
-            case 0x021: return Key::F;
-            case 0x022: return Key::G;
-            case 0x023: return Key::H;
-            case 0x017: return Key::I;
-            case 0x024: return Key::J;
-            case 0x025: return Key::K;
-            case 0x026: return Key::L;
-            case 0x032: return Key::M;
-            case 0x031: return Key::N;
-            case 0x018: return Key::O;
-            case 0x019: return Key::P;
-            case 0x010: return Key::Q;
-            case 0x013: return Key::R;
-            case 0x01F: return Key::S;
-            case 0x014: return Key::T;
-            case 0x016: return Key::U;
-            case 0x02F: return Key::V;
-            case 0x011: return Key::W;
-            case 0x02D: return Key::X;
-            case 0x015: return Key::Y;
-            case 0x02C: return Key::Z;
-            case 0x00B: return Key::NUM_0;
-            case 0x002: return Key::NUM_1;
-            case 0x003: return Key::NUM_2;
-            case 0x004: return Key::NUM_3;
-            case 0x005: return Key::NUM_4;
-            case 0x006: return Key::NUM_5;
-            case 0x007: return Key::NUM_6;
-            case 0x008: return Key::NUM_7;
-            case 0x009: return Key::NUM_8;
-            case 0x00A: return Key::NUM_9;
-            case 0x03B: return Key::F1;
-            case 0x03C: return Key::F2;
-            case 0x03D: return Key::F3;
-            case 0x03E: return Key::F4;
-            case 0x03F: return Key::F5;
-            case 0x040: return Key::F6;
-            case 0x041: return Key::F7;
-            case 0x042: return Key::F8;
-            case 0x043: return Key::F9;
-            case 0x044: return Key::F10;
-            case 0x057: return Key::F11;
-            case 0x058: return Key::F12;
-            case 0x039: return Key::SPACE;
+            case 0x01E: return Key_A;
+            case 0x030: return Key_B;
+            case 0x02E: return Key_C;
+            case 0x020: return Key_D;
+            case 0x012: return Key_E;
+            case 0x021: return Key_F;
+            case 0x022: return Key_G;
+            case 0x023: return Key_H;
+            case 0x017: return Key_I;
+            case 0x024: return Key_J;
+            case 0x025: return Key_K;
+            case 0x026: return Key_L;
+            case 0x032: return Key_M;
+            case 0x031: return Key_N;
+            case 0x018: return Key_O;
+            case 0x019: return Key_P;
+            case 0x010: return Key_Q;
+            case 0x013: return Key_R;
+            case 0x01F: return Key_S;
+            case 0x014: return Key_T;
+            case 0x016: return Key_U;
+            case 0x02F: return Key_V;
+            case 0x011: return Key_W;
+            case 0x02D: return Key_X;
+            case 0x015: return Key_Y;
+            case 0x02C: return Key_Z;
+            case 0x00B: return Key_Num0;
+            case 0x002: return Key_Num1;
+            case 0x003: return Key_Num2;
+            case 0x004: return Key_Num3;
+            case 0x005: return Key_Num4;
+            case 0x006: return Key_Num5;
+            case 0x007: return Key_Num6;
+            case 0x008: return Key_Num7;
+            case 0x009: return Key_Num8;
+            case 0x00A: return Key_Num9;
+            case 0x03B: return Key_F1;
+            case 0x03C: return Key_F2;
+            case 0x03D: return Key_F3;
+            case 0x03E: return Key_F4;
+            case 0x03F: return Key_F5;
+            case 0x040: return Key_F6;
+            case 0x041: return Key_F7;
+            case 0x042: return Key_F8;
+            case 0x043: return Key_F9;
+            case 0x044: return Key_F10;
+            case 0x057: return Key_F11;
+            case 0x058: return Key_F12;
+            case 0x039: return Key_Space;
             case 0x01C:
-            case 0x11C: return Key::ENTER;
-            case 0x001: return Key::ESCAPE;
-            case 0x00F: return Key::TAB;
-            case 0x00E: return Key::BACKSPACE;
-            case 0x148: return Key::UP;
-            case 0x150: return Key::DOWN;
-            case 0x14B: return Key::LEFT;
-            case 0x14D: return Key::RIGHT;
-            case 0x02A: return Key::LEFT_SHIFT;
-            case 0x036: return Key::RIGHT_SHIFT;
-            case 0x01D: return Key::LEFT_CONTROL;
-            case 0x11D: return Key::RIGHT_CONTROL;
-            case 0x038: return Key::LEFT_ALT;
-            case 0x138: return Key::RIGHT_ALT;
-            case 0x00C: return Key::MINUS;
-            case 0x00D: return Key::EQUALS;
-            case 0x01A: return Key::LEFT_BRACKET;
-            case 0x01B: return Key::RIGHT_BRACKET;
-            case 0x027: return Key::SEMICOLON;
-            case 0x028: return Key::APOSTROPHE;
-            case 0x029: return Key::GRAVE;
-            case 0x02B: return Key::BACKSLASH;
-            case 0x033: return Key::COMMA;
-            case 0x034: return Key::PERIOD;
-            case 0x035: return Key::SLASH;
-            default: return Key::NONE;
+            case 0x11C: return Key_Enter;
+            case 0x001: return Key_Escape;
+            case 0x00F: return Key_Tab;
+            case 0x00E: return Key_Backspace;
+            case 0x148: return Key_Up;
+            case 0x150: return Key_Down;
+            case 0x14B: return Key_Left;
+            case 0x14D: return Key_Right;
+            case 0x02A: return Key_LeftShift;
+            case 0x036: return Key_RightShift;
+            case 0x01D: return Key_LeftControl;
+            case 0x11D: return Key_RightControl;
+            case 0x038: return Key_LeftAlt;
+            case 0x138: return Key_RightAlt;
+            case 0x00C: return Key_Minus;
+            case 0x00D: return Key_Equals;
+            case 0x01A: return Key_LeftBracket;
+            case 0x01B: return Key_RightBracket;
+            case 0x027: return Key_Semicolon;
+            case 0x028: return Key_Apostrophe;
+            case 0x029: return Key_Grave;
+            case 0x02B: return Key_Backslash;
+            case 0x033: return Key_Comma;
+            case 0x034: return Key_Period;
+            case 0x035: return Key_Slash;
+            default: return Key_None;
             }
         }
 
-        MouseButton mouseButtonFromMessage(UINT message, WPARAM wparam)
+        mouse_button MouseButtonFromMessage(UINT Message, WPARAM Wparam)
         {
-            switch (message)
+            switch (Message)
             {
             case WM_LBUTTONDOWN:
-            case WM_LBUTTONUP: return MouseButton::LEFT;
+            case WM_LBUTTONUP: return MouseButton_Left;
             case WM_RBUTTONDOWN:
-            case WM_RBUTTONUP: return MouseButton::RIGHT;
+            case WM_RBUTTONUP: return MouseButton_Right;
             case WM_MBUTTONDOWN:
-            case WM_MBUTTONUP: return MouseButton::MIDDLE;
+            case WM_MBUTTONUP: return MouseButton_Middle;
             case WM_XBUTTONDOWN:
-            case WM_XBUTTONUP: return GET_XBUTTON_WPARAM(wparam) == XBUTTON1 ? MouseButton::X1 : MouseButton::X2;
-            default: return MouseButton::NONE;
+            case WM_XBUTTONUP: return GET_XBUTTON_WPARAM(Wparam) == XBUTTON1 ? MouseButton_X1 : MouseButton_X2;
+            default: return MouseButton_None;
             }
         }
 
-        LRESULT handleSize(HWND hwnd, WPARAM wparam, LPARAM)
+        LRESULT HandleSize(HWND Hwnd, WPARAM Wparam, LPARAM)
         {
-            if (keepRestored && wparam == SIZE_MINIMIZED)
-                ShowWindowAsync(hwnd, SW_RESTORE);
+            if (KeepRestored && Wparam == SIZE_MINIMIZED)
+                ShowWindowAsync(Hwnd, SW_RESTORE);
             return 0;
         }
 
-        LRESULT handleKeyDown(HWND hwnd, UINT message, WPARAM wparam, LPARAM lparam)
+        LRESULT HandleKeyDown(HWND Hwnd, UINT Message, WPARAM Wparam, LPARAM Lparam)
         {
             // Alt+Enter → toggle fullscreen.
-            if (wparam == VK_RETURN && (lparam & (1 << 29)))
+            if (Wparam == VK_RETURN && (Lparam & (1 << 29)))
             {
-                toggleFullscreen(hwnd, !isFullscreen);
+                ToggleFullscreen(Hwnd, !IsFullscreen);
                 return 0;
             }
 
-            const Key key = keyFromLPARAM(lparam);
-            if (key == Key::NONE)
+            const key Key = KeyFromLPARAM(Lparam);
+            if (Key == Key_None)
                 return 0;
 
             // Bit 30 is the previous key state.
             // 0 = first press
             // 1 = auto-repeat.
-            const bool repeat = (lparam & (1 << 30)) != 0;
-            if (!repeat)
-                pushEvent({ .type = leis::EventType::KEY_DOWN, .key = key });
+            const b32 Repeat = (Lparam & (1 << 30)) != 0;
+            if (!Repeat)
+                PushEvent({ .Type = EventType_KeyDown, .Key = Key });
 
             // WM_SYSKEYDOWN is generated for Alt combinations.
             // Let Windows handle Alt+F4 and other system keys.
-            if (message == WM_SYSKEYDOWN)
-                return DefWindowProcW(hwnd, message, wparam, lparam);
+            if (Message == WM_SYSKEYDOWN)
+                return DefWindowProcW(Hwnd, Message, Wparam, Lparam);
             return 0;
         }
 
-        LRESULT handleKeyUp(HWND hwnd, UINT message, WPARAM wparam, LPARAM lparam)
+        LRESULT HandleKeyUp(HWND Hwnd, UINT Message, WPARAM Wparam, LPARAM Lparam)
         {
-            const Key key = keyFromLPARAM(lparam);
-            if (key != Key::NONE)
-                pushEvent({ .type = EventType::KEY_UP, .key = key });
-            return DefWindowProcW(hwnd, message, wparam, lparam);
+            const key Key = KeyFromLPARAM(Lparam);
+            if (Key != Key_None)
+                PushEvent({ .Type = EventType_KeyUp, .Key = Key });
+            return DefWindowProcW(Hwnd, Message, Wparam, Lparam);
         }
 
-        LRESULT handleFocusLost()
+        LRESULT HandleFocusLost()
         {
-            pushEvent({ .type = leis::EventType::FOCUS_LOST });
+            PushEvent({ .Type = EventType_FocusLost });
             return 0;
         }
 
-        LRESULT handleMouseMove(LPARAM lparam)
+        LRESULT HandleMouseMove(LPARAM Lparam)
         {
-            pushEvent({ .type = leis::EventType::MOUSE_MOVE, .x = static_cast<float>(GET_X_LPARAM(lparam)), .y = static_cast<float>(GET_Y_LPARAM(lparam)) });
+            PushEvent({ .Type = EventType_MouseMove, .X = static_cast<r32>(GET_X_LPARAM(Lparam)), .Y = static_cast<r32>(GET_Y_LPARAM(Lparam)) });
             return 0;
         }
 
-        LRESULT handleMouseButtonDown(HWND hwnd, UINT message, WPARAM wparam)
+        LRESULT HandleMouseButtonDown(HWND Hwnd, UINT Message, WPARAM Wparam)
         {
-            pushEvent({ .type = leis::EventType::MOUSE_BUTTON_DOWN, .button = mouseButtonFromMessage(message, wparam) });
-            SetCapture(hwnd);
-            return message == WM_XBUTTONDOWN ? TRUE : 0;
+            PushEvent({ .Type = EventType_MouseButtonDown, .Button = MouseButtonFromMessage(Message, Wparam) });
+            SetCapture(Hwnd);
+            return Message == WM_XBUTTONDOWN ? TRUE : 0;
         }
 
-        LRESULT handleMouseButtonUp(HWND, UINT message, WPARAM wparam)
+        LRESULT HandleMouseButtonUp(HWND, UINT Message, WPARAM Wparam)
         {
-            pushEvent({ .type = leis::EventType::MOUSE_BUTTON_UP, .button = mouseButtonFromMessage(message, wparam) });
-            constexpr UINT mouseButtons = MK_LBUTTON | MK_RBUTTON | MK_MBUTTON | MK_XBUTTON1 | MK_XBUTTON2;
-            if ((GET_KEYSTATE_WPARAM(wparam) & mouseButtons) == 0)
+            PushEvent({ .Type = EventType_MouseButtonUp, .Button = MouseButtonFromMessage(Message, Wparam) });
+            constexpr UINT MOUSE_BUTTONS = MK_LBUTTON | MK_RBUTTON | MK_MBUTTON | MK_XBUTTON1 | MK_XBUTTON2;
+            if ((GET_KEYSTATE_WPARAM(Wparam) & MOUSE_BUTTONS) == 0)
                 ReleaseCapture();
-            return message == WM_XBUTTONUP ? TRUE : 0;
+            return Message == WM_XBUTTONUP ? TRUE : 0;
         }
 
-        LRESULT handleMouseWheel(WPARAM wparam)
+        LRESULT HandleMouseWheel(WPARAM Wparam)
         {
-            const float delta = static_cast<float>(GET_WHEEL_DELTA_WPARAM(wparam)) / static_cast<float>(WHEEL_DELTA);
-            pushEvent({ .type = leis::EventType::MOUSE_WHEEL, .x = 0.0f, .y = delta });
+            const r32 Delta = static_cast<r32>(GET_WHEEL_DELTA_WPARAM(Wparam)) / static_cast<r32>(WHEEL_DELTA);
+            PushEvent({ .Type = EventType_MouseWheel, .X = 0.0f, .Y = Delta });
             return 0;
         }
 
-        LRESULT handleMouseHWheel(WPARAM wparam)
+        LRESULT HandleMouseHWheel(WPARAM Wparam)
         {
-            const float delta = static_cast<float>(GET_WHEEL_DELTA_WPARAM(wparam)) / static_cast<float>(WHEEL_DELTA);
-            pushEvent({ .type = leis::EventType::MOUSE_WHEEL, .x = delta, .y = 0.0f });
+            const r32 Delta = static_cast<r32>(GET_WHEEL_DELTA_WPARAM(Wparam)) / static_cast<r32>(WHEEL_DELTA);
+            PushEvent({ .Type = EventType_MouseWheel, .X = Delta, .Y = 0.0f });
             return 0;
         }
 
-        LRESULT handleChar(WPARAM wparam)
+        LRESULT HandleChar(WPARAM Wparam)
         {
-            const uint32 unit = static_cast<uint32>(wparam);
-            if (unit >= 0xD800 && unit <= 0xDBFF)
+            const u32 Unit = static_cast<u32>(Wparam);
+            if (Unit >= 0xD800 && Unit <= 0xDBFF)
             {
-                pendingHighSurrogate = unit;
+                PendingHighSurrogate = Unit;
                 return 0;
             }
 
-            uint32 codepoint = unit;
-            if (unit >= 0xDC00 && unit <= 0xDFFF)
+            u32 Codepoint = Unit;
+            if (Unit >= 0xDC00 && Unit <= 0xDFFF)
             {
-                if (pendingHighSurrogate == 0)
+                if (PendingHighSurrogate == 0)
                     return 0;
 
-                codepoint = 0x10000 + ((pendingHighSurrogate - 0xD800) << 10) + (unit - 0xDC00);
-                pendingHighSurrogate = 0;
+                Codepoint = 0x10000 + ((PendingHighSurrogate - 0xD800) << 10) + (Unit - 0xDC00);
+                PendingHighSurrogate = 0;
             }
             else
             {
-                pendingHighSurrogate = 0;
+                PendingHighSurrogate = 0;
             }
 
-            if (codepoint < 32 || codepoint == 127)
+            if (Codepoint < 32 || Codepoint == 127)
                 return 0;
 
-            pushEvent({ .type = EventType::TEXT, .codepoint = codepoint });
+            PushEvent({ .Type = EventType_Text, .Codepoint = Codepoint });
             return 0;
         }
 
-        LRESULT handleClose(HWND hwnd)
+        LRESULT HandleClose(HWND Hwnd)
         {
-            ShowWindow(hwnd, SW_HIDE);
+            ShowWindow(Hwnd, SW_HIDE);
             PostQuitMessage(0);
             return 0;
         }
 
-        LRESULT CALLBACK windowProc(HWND hwnd, UINT message, WPARAM wparam, LPARAM lparam)
+        LRESULT CALLBACK WindowProc(HWND Hwnd, UINT Message, WPARAM Wparam, LPARAM Lparam)
         {
-            switch (message)
+            switch (Message)
             {
             case WM_ERASEBKGND: return 1;
-            case WM_SIZE: return handleSize(hwnd, wparam, lparam);
+            case WM_SIZE: return HandleSize(Hwnd, Wparam, Lparam);
             case WM_KEYDOWN:
-            case WM_SYSKEYDOWN: return handleKeyDown(hwnd, message, wparam, lparam);
+            case WM_SYSKEYDOWN: return HandleKeyDown(Hwnd, Message, Wparam, Lparam);
             case WM_KEYUP:
-            case WM_SYSKEYUP: return handleKeyUp(hwnd, message, wparam, lparam);
+            case WM_SYSKEYUP: return HandleKeyUp(Hwnd, Message, Wparam, Lparam);
             case WM_SYSCHAR: return 0;
-            case WM_KILLFOCUS: return handleFocusLost();
-            case WM_MOUSEMOVE: return handleMouseMove(lparam);
+            case WM_KILLFOCUS: return HandleFocusLost();
+            case WM_MOUSEMOVE: return HandleMouseMove(Lparam);
             case WM_LBUTTONDOWN:
             case WM_RBUTTONDOWN:
             case WM_MBUTTONDOWN:
-            case WM_XBUTTONDOWN: return handleMouseButtonDown(hwnd, message, wparam);
+            case WM_XBUTTONDOWN: return HandleMouseButtonDown(Hwnd, Message, Wparam);
             case WM_LBUTTONUP:
             case WM_RBUTTONUP:
             case WM_MBUTTONUP:
-            case WM_XBUTTONUP: return handleMouseButtonUp(hwnd, message, wparam);
-            case WM_MOUSEWHEEL: return handleMouseWheel(wparam);
-            case WM_MOUSEHWHEEL: return handleMouseHWheel(wparam);
-            case WM_CHAR: return handleChar(wparam);
-            case WM_CLOSE: return handleClose(hwnd);
-            default: return DefWindowProcW(hwnd, message, wparam, lparam);
+            case WM_XBUTTONUP: return HandleMouseButtonUp(Hwnd, Message, Wparam);
+            case WM_MOUSEWHEEL: return HandleMouseWheel(Wparam);
+            case WM_MOUSEHWHEEL: return HandleMouseHWheel(Wparam);
+            case WM_CHAR: return HandleChar(Wparam);
+            case WM_CLOSE: return HandleClose(Hwnd);
+            default: return DefWindowProcW(Hwnd, Message, Wparam, Lparam);
             }
         }
     } // namespace
 
-    void* openWindow(const char* title, uint32 width, uint32 height)
+    void* OpenWindow(const char* Title, u32 Width, u32 Height)
     {
-        assert(title && width && height);
+        assert(Title && Width && Height);
         SetProcessDpiAwarenessContext(DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2);
 
-        wchar_t wideTitle[256] = {};
-        MultiByteToWideChar(CP_UTF8, 0, title, -1, wideTitle, 256);
+        wchar_t WideTitle[256] = {};
+        MultiByteToWideChar(CP_UTF8, 0, Title, -1, WideTitle, 256);
 
-        const HINSTANCE instance = GetModuleHandleW(nullptr);
-        WNDCLASSEXW windowClass = {};
-        windowClass.cbSize = sizeof(WNDCLASSEXW);
-        windowClass.style = CS_HREDRAW | CS_VREDRAW | CS_OWNDC;
-        windowClass.lpfnWndProc = windowProc;
-        windowClass.hInstance = instance;
-        windowClass.hCursor = LoadCursorA(nullptr, IDC_ARROW);
-        windowClass.lpszClassName = windowClassName;
-        if (!RegisterClassExW(&windowClass) && GetLastError() != ERROR_CLASS_ALREADY_EXISTS)
+        const HINSTANCE Instance = GetModuleHandleW(nullptr);
+        const WNDCLASSEXW WindowClass = {
+            .cbSize = sizeof(WNDCLASSEXW),
+            .style = CS_HREDRAW | CS_VREDRAW | CS_OWNDC,
+            .lpfnWndProc = WindowProc,
+            .hInstance = Instance,
+            .hCursor = LoadCursorA(nullptr, IDC_ARROW),
+            .lpszClassName = WINDOW_CLASS_NAME,
+        };
+        if (!RegisterClassExW(&WindowClass) && GetLastError() != ERROR_CLASS_ALREADY_EXISTS)
             return nullptr;
 
-        RECT rect = {};
-        rect.right = LONG(width);
-        rect.bottom = LONG(height);
-        AdjustWindowRectExForDpi(&rect, windowedStyle, FALSE, 0, GetDpiForSystem());
-        const HWND hwnd = CreateWindowExW(0, windowClassName, wideTitle, windowedStyle, CW_USEDEFAULT, CW_USEDEFAULT, rect.right - rect.left, rect.bottom - rect.top, nullptr, nullptr, instance, nullptr);
-        if (!hwnd)
+        RECT Rect = { .right = LONG(Width), .bottom = LONG(Height) };
+        AdjustWindowRectExForDpi(&Rect, WINDOWED_STYLE, FALSE, 0, GetDpiForSystem());
+        const HWND Hwnd = CreateWindowExW(0, WINDOW_CLASS_NAME, WideTitle, WINDOWED_STYLE, CW_USEDEFAULT, CW_USEDEFAULT, Rect.right - Rect.left, Rect.bottom - Rect.top, nullptr, nullptr, Instance, nullptr);
+        if (!Hwnd)
             return nullptr;
 
-        ShowWindow(hwnd, SW_SHOWDEFAULT);
-        return hwnd;
+        ShowWindow(Hwnd, SW_SHOWDEFAULT);
+        return Hwnd;
     }
 
-    bool pumpWindow(void* window, Events& events)
+    b32 PumpWindow(void* Window, events& Events)
     {
-        events.count = 0;
-        currentEvents = &events;
+        Events.Count = 0;
+        CurrentEvents = &Events;
         for (;;)
         {
-            MSG message = {};
-            while (PeekMessageW(&message, nullptr, 0, 0, PM_REMOVE))
+            MSG Message = {};
+            while (PeekMessageW(&Message, nullptr, 0, 0, PM_REMOVE))
             {
-                if (message.message == WM_QUIT)
+                if (Message.message == WM_QUIT)
                 {
-                    currentEvents = nullptr;
+                    CurrentEvents = nullptr;
                     return false;
                 }
-                TranslateMessage(&message);
-                DispatchMessageW(&message);
+                TranslateMessage(&Message);
+                DispatchMessageW(&Message);
             }
 
-            if (!IsIconic(static_cast<HWND>(window)))
+            if (!IsIconic(static_cast<HWND>(Window)))
             {
-                currentEvents = nullptr;
+                CurrentEvents = nullptr;
                 return true;
             }
             WaitMessage();
         }
     }
 
-    void toggleFullscreen(void* window, bool fullscreen)
+    void ToggleFullscreen(void* Window, b32 Fullscreen)
     {
-        if (fullscreen == isFullscreen)
+        if (Fullscreen == IsFullscreen)
             return;
 
-        const HWND hwnd = static_cast<HWND>(window);
-        if (fullscreen)
+        const HWND Hwnd = static_cast<HWND>(Window);
+        if (Fullscreen)
         {
-            MONITORINFO monitor = {};
-            monitor.cbSize = sizeof(monitor);
-            GetWindowPlacement(hwnd, &windowedPlacement);
-            GetMonitorInfoW(MonitorFromWindow(hwnd, MONITOR_DEFAULTTONEAREST), &monitor);
-            SetWindowLongPtrW(hwnd, GWL_STYLE, WS_POPUP | WS_VISIBLE);
-            SetWindowPos(hwnd, HWND_TOP, monitor.rcMonitor.left, monitor.rcMonitor.top, monitor.rcMonitor.right - monitor.rcMonitor.left, monitor.rcMonitor.bottom - monitor.rcMonitor.top, SWP_FRAMECHANGED | SWP_NOOWNERZORDER);
+            MONITORINFO Monitor = { .cbSize = sizeof(MONITORINFO) };
+            GetWindowPlacement(Hwnd, &WindowedPlacement);
+            GetMonitorInfoW(MonitorFromWindow(Hwnd, MONITOR_DEFAULTTONEAREST), &Monitor);
+            SetWindowLongPtrW(Hwnd, GWL_STYLE, WS_POPUP | WS_VISIBLE);
+            SetWindowPos(Hwnd, HWND_TOP, Monitor.rcMonitor.left, Monitor.rcMonitor.top, Monitor.rcMonitor.right - Monitor.rcMonitor.left, Monitor.rcMonitor.bottom - Monitor.rcMonitor.top, SWP_FRAMECHANGED | SWP_NOOWNERZORDER);
         }
         else
         {
-            SetWindowLongPtrW(hwnd, GWL_STYLE, windowedStyle | WS_VISIBLE);
-            SetWindowPlacement(hwnd, &windowedPlacement);
-            SetWindowPos(hwnd, nullptr, 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOZORDER | SWP_NOOWNERZORDER | SWP_FRAMECHANGED);
+            SetWindowLongPtrW(Hwnd, GWL_STYLE, WINDOWED_STYLE | WS_VISIBLE);
+            SetWindowPlacement(Hwnd, &WindowedPlacement);
+            SetWindowPos(Hwnd, nullptr, 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOZORDER | SWP_NOOWNERZORDER | SWP_FRAMECHANGED);
         }
-        isFullscreen = fullscreen;
+        IsFullscreen = Fullscreen;
     }
 
-    void closeWindow(void* window)
+    void CloseWindow(void* Window)
     {
-        DestroyWindow(static_cast<HWND>(window));
+        DestroyWindow(static_cast<HWND>(Window));
     }
 
-    double timeSeconds()
+    r64 TimeSeconds()
     {
-        LARGE_INTEGER frequency = {};
-        LARGE_INTEGER counter = {};
-        QueryPerformanceFrequency(&frequency);
-        QueryPerformanceCounter(&counter);
-        return double(counter.QuadPart) / double(frequency.QuadPart);
+        LARGE_INTEGER Frequency = {};
+        LARGE_INTEGER Counter = {};
+        QueryPerformanceFrequency(&Frequency);
+        QueryPerformanceCounter(&Counter);
+        return r64(Counter.QuadPart) / r64(Frequency.QuadPart);
     }
 
-    const char* basePath()
+    const char* BasePath()
     {
-        static char path[MAX_PATH];
-        if (!path[0])
+        static char Path[MAX_PATH];
+        if (!Path[0])
         {
-            GetModuleFileNameA(nullptr, path, MAX_PATH);
-            strrchr(path, '\\')[1] = 0;
+            GetModuleFileNameA(nullptr, Path, MAX_PATH);
+            strrchr(Path, '\\')[1] = 0;
         }
-        return path;
+        return Path;
     }
 
-    Span<byte> readFile(const char* relativePath)
+    span<byte> ReadFile(const char* RelativePath)
     {
-        char path[MAX_PATH];
-        snprintf(path, sizeof(path), "%s%s", basePath(), relativePath);
-        FILE* file = fopen(path, "rb");
-        if (!file)
+        char Path[MAX_PATH];
+        snprintf(Path, sizeof(Path), "%s%s", BasePath(), RelativePath);
+        FILE* File = fopen(Path, "rb");
+        if (!File)
         {
-            fprintf(stderr, "fopen failed: %s\n", path);
+            fprintf(stderr, "fopen failed: %s\n", Path);
             return {};
         }
 
-        fseek(file, 0, SEEK_END);
-        const int64 size = ftell(file);
-        fseek(file, 0, SEEK_SET);
-        byte* data = static_cast<byte*>(malloc(size_t(size)));
-        const size_t read_size = fread(data, 1, size_t(size), file);
-        fclose(file);
-        if (read_size != static_cast<size_t>(size))
+        fseek(File, 0, SEEK_END);
+        const s64 Size = ftell(File);
+        fseek(File, 0, SEEK_SET);
+        byte* Data = static_cast<byte*>(malloc(size_t(Size)));
+        const size_t ReadSize = fread(Data, 1, size_t(Size), File);
+        fclose(File);
+        if (ReadSize != static_cast<size_t>(Size))
         {
-            fprintf(stderr, "Failed reading %s\n", path);
-            free(data);
+            fprintf(stderr, "Failed reading %s\n", Path);
+            free(Data);
             return {};
         }
-        return { data, size_t(size) };
+        return { Data, size_t(Size) };
     }
 } // namespace leis::window

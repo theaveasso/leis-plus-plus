@@ -3,133 +3,133 @@
 #include "leis/types.hpp"
 
 namespace leis {
-    static constexpr uint32 MAX_EVENTS = 256;
+    static constexpr u32 MAX_EVENTS = 256;
 
-    enum class Key : uint8
+    enum key : u8
     {
-        NONE,
-        A,
-        B,
-        C,
-        D,
-        E,
-        F,
-        G,
-        H,
-        I,
-        J,
-        K,
-        L,
-        M,
-        N,
-        O,
-        P,
-        Q,
-        R,
-        S,
-        T,
-        U,
-        V,
-        W,
-        X,
-        Y,
-        Z,
+        Key_None,
+        Key_A,
+        Key_B,
+        Key_C,
+        Key_D,
+        Key_E,
+        Key_F,
+        Key_G,
+        Key_H,
+        Key_I,
+        Key_J,
+        Key_K,
+        Key_L,
+        Key_M,
+        Key_N,
+        Key_O,
+        Key_P,
+        Key_Q,
+        Key_R,
+        Key_S,
+        Key_T,
+        Key_U,
+        Key_V,
+        Key_W,
+        Key_X,
+        Key_Y,
+        Key_Z,
 
-        NUM_0,
-        NUM_1,
-        NUM_2,
-        NUM_3,
-        NUM_4,
-        NUM_5,
-        NUM_6,
-        NUM_7,
-        NUM_8,
-        NUM_9,
+        Key_Num0,
+        Key_Num1,
+        Key_Num2,
+        Key_Num3,
+        Key_Num4,
+        Key_Num5,
+        Key_Num6,
+        Key_Num7,
+        Key_Num8,
+        Key_Num9,
 
-        F1,
-        F2,
-        F3,
-        F4,
-        F5,
-        F6,
-        F7,
-        F8,
-        F9,
-        F10,
-        F11,
-        F12,
+        Key_F1,
+        Key_F2,
+        Key_F3,
+        Key_F4,
+        Key_F5,
+        Key_F6,
+        Key_F7,
+        Key_F8,
+        Key_F9,
+        Key_F10,
+        Key_F11,
+        Key_F12,
 
-        SPACE,
-        ENTER,
-        ESCAPE,
-        TAB,
-        BACKSPACE,
+        Key_Space,
+        Key_Enter,
+        Key_Escape,
+        Key_Tab,
+        Key_Backspace,
 
-        UP,
-        DOWN,
-        LEFT,
-        RIGHT,
+        Key_Up,
+        Key_Down,
+        Key_Left,
+        Key_Right,
 
-        LEFT_SHIFT,
-        RIGHT_SHIFT,
-        LEFT_CONTROL,
-        RIGHT_CONTROL,
-        LEFT_ALT,
-        RIGHT_ALT,
+        Key_LeftShift,
+        Key_RightShift,
+        Key_LeftControl,
+        Key_RightControl,
+        Key_LeftAlt,
+        Key_RightAlt,
 
-        MINUS,
-        EQUALS,
-        LEFT_BRACKET,
-        RIGHT_BRACKET,
-        SEMICOLON,
-        APOSTROPHE,
-        GRAVE,
-        BACKSLASH,
-        COMMA,
-        PERIOD,
-        SLASH,
+        Key_Minus,
+        Key_Equals,
+        Key_LeftBracket,
+        Key_RightBracket,
+        Key_Semicolon,
+        Key_Apostrophe,
+        Key_Grave,
+        Key_Backslash,
+        Key_Comma,
+        Key_Period,
+        Key_Slash,
 
-        COUNT
+        Key_Count
     };
 
-    enum class MouseButton : uint8
+    enum mouse_button : u8
     {
-        NONE,
-        LEFT,
-        RIGHT,
-        MIDDLE,
-        X1,
-        X2,
+        MouseButton_None,
+        MouseButton_Left,
+        MouseButton_Right,
+        MouseButton_Middle,
+        MouseButton_X1,
+        MouseButton_X2,
 
-        COUNT,
+        MouseButton_Count,
     };
 
-    enum class EventType : uint8
+    enum event_type : u8
     {
-        NONE,
-        KEY_DOWN,
-        KEY_UP,
-        TEXT,
-        MOUSE_MOVE,
-        MOUSE_BUTTON_DOWN,
-        MOUSE_BUTTON_UP,
-        MOUSE_WHEEL,
-        FOCUS_LOST,
+        EventType_None,
+        EventType_KeyDown,
+        EventType_KeyUp,
+        EventType_Text,
+        EventType_MouseMove,
+        EventType_MouseButtonDown,
+        EventType_MouseButtonUp,
+        EventType_MouseWheel,
+        EventType_FocusLost,
     };
 
-    struct Event
+    struct event
     {
-        EventType type = EventType::NONE;
-        Key key = Key::NONE;
-        MouseButton button = MouseButton::NONE;
-        uint32 codepoint = 0;
-        float x = 0.0f;
-        float y = 0.0f;
+        event_type Type = EventType_None;
+        key Key = Key_None;
+        mouse_button Button = MouseButton_None;
+        u32 Codepoint = 0;
+        r32 X = 0.0f;
+        r32 Y = 0.0f;
     };
 
-    struct Events
+    struct events
     {
-        Event items[MAX_EVENTS] = {};
-        uint32 count = 0;
+        event Items[MAX_EVENTS] = {};
+        u32 Count = 0;
     };
 } // namespace leis

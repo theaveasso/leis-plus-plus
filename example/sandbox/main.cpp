@@ -14,61 +14,61 @@
 
 namespace lw = leis::window;
 
-static leis::Span<uint32> ReadSpirv(const char* path);
-static leis::PSO* LoadGraphicsPSO(leis::Device* device, const char* stem);
-static leis::PSO* LoadComputePSO(leis::Device* Device, const char* Stem);
+static leis::span<u32> ReadSpirv(const char* Path);
+static leis::pso* LoadGraphicsPSO(leis::device* Device, const char* Stem);
+static leis::pso* LoadComputePSO(leis::device* Device, const char* Stem);
 
-constexpr uint32 UNIT_COUNT = 1000000;
-constexpr uint32 FRAMES_IN_FLIGHT = 2;
-constexpr uint32 WINDOW_WIDTH = 1280;
-constexpr uint32 WINDOW_HEIGHT = 720;
-constexpr float MAX_SPEED = 100.0f;
+constexpr u32 UNIT_COUNT = 1000000;
+constexpr u32 FRAMES_IN_FLIGHT = 2;
+constexpr u32 WINDOW_WIDTH = 1280;
+constexpr u32 WINDOW_HEIGHT = 720;
+constexpr r32 MAX_SPEED = 100.0f;
 
 int main()
 {
-    void* Window = lw::openWindow("Leis::Sandbox", WINDOW_WIDTH, WINDOW_HEIGHT);
+    void* Window = lw::OpenWindow("Leis::Sandbox", WINDOW_WIDTH, WINDOW_HEIGHT);
     if (!Window)
     {
-        fprintf(stderr, "lw::openWindow failed\n");
+        fprintf(stderr, "lw::OpenWindow failed\n");
         return EXIT_FAILURE;
     }
 
-    leis::DeviceInit Init = leis::createDevice({ .window = Window, .swapchainFormat = leis::Format::BGRA8_SRGB });
-    if (Init.error != leis::Error::NONE)
+    leis::device_init Init = leis::CreateDevice({ .Window = Window, .SwapchainFormat = leis::Format_BGRA8_SRGB });
+    if (Init.Error != leis::Error_None)
     {
-        fprintf(stderr, "leis::createDevice failed\n");
-        lw::closeWindow(Window);
+        fprintf(stderr, "leis::CreateDevice failed\n");
+        lw::CloseWindow(Window);
         return EXIT_FAILURE;
     }
-    leis::Device* Device = Init.device;
+    leis::device* Device = Init.Device;
 
-    leis::PSO* QuadPSO = LoadGraphicsPSO(Device, "quad");
-    leis::PSO* MovePSO = LoadComputePSO(Device, "move");
+    leis::pso* QuadPSO = LoadGraphicsPSO(Device, "quad");
+    leis::pso* MovePSO = LoadComputePSO(Device, "move");
     if (!QuadPSO || !MovePSO)
     {
-        fprintf(stderr, "createPSO failed\n");
+        fprintf(stderr, "CreatePSO failed\n");
         if (QuadPSO)
-            leis::destroyPSO(QuadPSO);
+            leis::DestroyPSO(QuadPSO);
         if (MovePSO)
-            leis::destroyPSO(MovePSO);
-        leis::destroyDevice(Device);
-        lw::closeWindow(Window);
+            leis::DestroyPSO(MovePSO);
+        leis::DestroyDevice(Device);
+        lw::CloseWindow(Window);
         return EXIT_FAILURE;
     }
 
-    leis::GpuHeap Heap = leis::createGpuHeap(Device, UNIT_COUNT * (sizeof(unit) + sizeof(quad)));
-    unit* CpuUnits = reinterpret_cast<unit*>(Heap.range.cpu);
-    unit* GpuUnits = reinterpret_cast<unit*>(Heap.range.gpu);
-    quad* GpuQuads = reinterpret_cast<quad*>(Heap.range.gpu + UNIT_COUNT * sizeof(unit));
+    leis::gpu_heap Heap = leis::CreateGpuHeap(Device, UNIT_COUNT * (sizeof(unit) + sizeof(quad)));
+    unit* CpuUnits = reinterpret_cast<unit*>(Heap.Range.Cpu);
+    unit* GpuUnits = reinterpret_cast<unit*>(Heap.Range.Gpu);
+    quad* GpuQuads = reinterpret_cast<quad*>(Heap.Range.Gpu + UNIT_COUNT * sizeof(unit));
 
-    uint32 Seed = 12345;
-    for (uint32 I = 0; I < UNIT_COUNT; ++I)
+    u32 Seed = 12345;
+    for (u32 I = 0; I < UNIT_COUNT; ++I)
     {
-        float R[4];
-        for (uint32 J = 0; J < 4; ++J)
+        r32 R[4];
+        for (u32 J = 0; J < 4; ++J)
         {
             Seed = Seed * 1664525u + 1013904223u;
-            R[J] = float(Seed >> 8) / 16777216.0f;
+            R[J] = r32(Seed >> 8) / 16777216.0f;
         }
         CpuUnits[I] = {
             .Position = { .x = R[0] * WINDOW_WIDTH, .y = R[1] * WINDOW_HEIGHT },
@@ -77,23 +77,23 @@ int main()
         };
     }
 
-    leis::TimelineSemaphore* Timeline = leis::createTimelineSemaphore(Device);
-    uint64 FrameValue = 0;
-    leis::TimelinePoint SlotPoints[FRAMES_IN_FLIGHT] = {};
-    uint32 Slot = 0;
+    leis::timeline_semaphore* Timeline = leis::CreateTimelineSemaphore(Device);
+    u64 FrameValue = 0;
+    leis::timeline_point SlotPoints[FRAMES_IN_FLIGHT] = {};
+    u32 Slot = 0;
     const leis::clear_color Clear = { .r = 0.1f, .g = 0.4f, .b = 0.4f, .a = 1.0f };
 
-    leis::Events Events;
-    while (lw::pumpWindow(Window, Events))
+    leis::events Events;
+    while (lw::PumpWindow(Window, Events))
     {
-        leis::SwapchainFrame Frame = leis::acquire(Device);
-        if (!Frame.view)
+        leis::swapchain_frame Frame = leis::Acquire(Device);
+        if (!Frame.View)
             continue;
 
-        if (SlotPoints[Slot].semaphore)
-            leis::waitTimeline(SlotPoints[Slot]);
+        if (SlotPoints[Slot].Semaphore)
+            leis::WaitTimeline(SlotPoints[Slot]);
 
-        const float2 PassSize = { .x = float(Frame.extentX), .y = float(Frame.extentY) };
+        const float2 PassSize = { .x = r32(Frame.ExtentX), .y = r32(Frame.ExtentY) };
         const move_constants MoveConstants = {
             .Units = GpuUnits,
             .Quads = GpuQuads,
@@ -105,68 +105,68 @@ int main()
             .Quads = GpuQuads,
             .PassSize = PassSize,
         };
-        leis::CommandBuffer* Cmd = leis::beginCommands(Device);
+        leis::command_buffer* Cmd = leis::BeginCommands(Device);
 
-        leis::Barrier(Cmd, leis::stage::Stage_Compute | leis::stage::Stage_Vertex, leis::access::Access_ShaderWrite, leis::Stage_Compute, leis::access::Access_ShaderRead | leis::access::Access_ShaderWrite);
+        leis::Barrier(Cmd, leis::Stage_Compute | leis::Stage_Vertex, leis::Access_ShaderWrite, leis::Stage_Compute, leis::Access_ShaderRead | leis::Access_ShaderWrite);
         leis::BindPSO(Cmd, MovePSO);
         leis::Dispatch(Cmd, MoveConstants, { .x = (UNIT_COUNT + 63) / 64, .y = 1, .z = 1 });
-        leis::Barrier(Cmd, leis::stage::Stage_Compute, leis::access::Access_ShaderWrite, leis::Stage_Vertex, leis::access::Access_ShaderRead);
+        leis::Barrier(Cmd, leis::Stage_Compute, leis::Access_ShaderWrite, leis::Stage_Vertex, leis::Access_ShaderRead);
 
-        leis::BeginRendering(Cmd, { .colors = { { .view = Frame.view, .load = leis::LoadOp::CLEAR, .Clear = Clear } } });
+        leis::BeginRendering(Cmd, { .Colors = { { .View = Frame.View, .Load = leis::LoadOp_Clear, .Clear = Clear } } });
         leis::BindPSO(Cmd, QuadPSO);
         leis::Draw(Cmd, QuadConstants, UNIT_COUNT * 6);
         leis::EndRendering(Cmd);
-        leis::SubmitAndPresent(Device, { Cmd }, { .semaphore = Timeline, .value = ++FrameValue });
+        leis::SubmitAndPresent(Device, { Cmd }, { .Semaphore = Timeline, .Value = ++FrameValue });
 
-        SlotPoints[Slot] = { .semaphore = Timeline, .value = FrameValue };
+        SlotPoints[Slot] = { .Semaphore = Timeline, .Value = FrameValue };
         Slot = (Slot + 1) % FRAMES_IN_FLIGHT;
     }
-    leis::waitIdle(Device);
-    leis::destroyTimelineSemaphore(Timeline);
-    leis::destroyGpuHeap(Heap);
-    leis::destroyPSO(QuadPSO);
-    leis::destroyPSO(MovePSO);
-    leis::destroyDevice(Device);
-    lw::closeWindow(Window);
+    leis::WaitIdle(Device);
+    leis::DestroyTimelineSemaphore(Timeline);
+    leis::DestroyGpuHeap(Heap);
+    leis::DestroyPSO(QuadPSO);
+    leis::DestroyPSO(MovePSO);
+    leis::DestroyDevice(Device);
+    lw::CloseWindow(Window);
     return 0;
 }
 
-static leis::Span<uint32> ReadSpirv(const char* path)
+static leis::span<u32> ReadSpirv(const char* Path)
 {
-    const leis::Span<byte> file = lw::readFile(path);
-    if (file.size % 4 != 0)
+    const leis::span<byte> File = lw::ReadFile(Path);
+    if (File.Size % 4 != 0)
     {
-        fprintf(stderr, "readSpirv: %s is %zu bytes, not a multiple of 4\n", path, file.size);
-        free(file.data);
+        fprintf(stderr, "ReadSpirv: %s is %zu bytes, not a multiple of 4\n", Path, File.Size);
+        free(File.Data);
         return {};
     }
-    return { reinterpret_cast<uint32*>(file.data), file.size / 4 };
+    return { reinterpret_cast<u32*>(File.Data), File.Size / 4 };
 }
 
-static leis::PSO* LoadGraphicsPSO(leis::Device* device, const char* stem)
+static leis::pso* LoadGraphicsPSO(leis::device* Device, const char* Stem)
 {
-    char vertPath[64];
-    char fragPath[64];
-    snprintf(vertPath, sizeof(vertPath), "%s.vert.spv", stem);
-    snprintf(fragPath, sizeof(fragPath), "%s.frag.spv", stem);
-    const leis::Span<uint32> vertex = ReadSpirv(vertPath);
-    const leis::Span<uint32> fragment = ReadSpirv(fragPath);
-    leis::PSO* pso = nullptr;
-    if (vertex.data && fragment.data)
-        pso = leis::createGraphicsPSO(device, { .vertexSpirv = vertex, .fragmentSpirv = fragment, .colorTargets = { { .format = leis::Format::BGRA8_SRGB } } });
-    free(vertex.data);
-    free(fragment.data);
-    return pso;
+    char VertPath[64];
+    char FragPath[64];
+    snprintf(VertPath, sizeof(VertPath), "%s.vert.spv", Stem);
+    snprintf(FragPath, sizeof(FragPath), "%s.frag.spv", Stem);
+    const leis::span<u32> Vertex = ReadSpirv(VertPath);
+    const leis::span<u32> Fragment = ReadSpirv(FragPath);
+    leis::pso* PSO = nullptr;
+    if (Vertex.Data && Fragment.Data)
+        PSO = leis::CreateGraphicsPSO(Device, { .VertexSpirv = Vertex, .FragmentSpirv = Fragment, .ColorTargets = { { .Format = leis::Format_BGRA8_SRGB } } });
+    free(Vertex.Data);
+    free(Fragment.Data);
+    return PSO;
 }
 
-static leis::PSO* LoadComputePSO(leis::Device* Device, const char* Stem)
+static leis::pso* LoadComputePSO(leis::device* Device, const char* Stem)
 {
     char ComputePath[64];
     snprintf(ComputePath, sizeof(ComputePath), "%s.comp.spv", Stem);
-    const leis::Span<uint32> Compute = ReadSpirv(ComputePath);
-    leis::PSO* PSO = nullptr;
-    if (Compute.data)
-        PSO = leis::createComputePSO(Device, { .computeSpirv = Compute });
-    free(Compute.data);
+    const leis::span<u32> Compute = ReadSpirv(ComputePath);
+    leis::pso* PSO = nullptr;
+    if (Compute.Data)
+        PSO = leis::CreateComputePSO(Device, { .ComputeSpirv = Compute });
+    free(Compute.Data);
     return PSO;
 }

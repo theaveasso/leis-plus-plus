@@ -6,8 +6,8 @@ struct quad
 {
     float2 Min;
     float2 Max;
-    uint32 Color;
-    uint32 Pad;
+    u32 Color;
+    u32 Pad;
 };
 
 struct quad_constants

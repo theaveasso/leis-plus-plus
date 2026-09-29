@@ -1,32 +1,32 @@
 #include "quad_shared.h"
 
-struct VertexOutput
+struct vertex_output
 {
-    float4 position : SV_Position;
-    float4 color : COLOR;
+    float4 Position : SV_Position;
+    float4 Color : COLOR;
 };
 
-static const uint kCorners[6] = {0, 1, 2, 0, 2, 3};
+static const uint CORNERS[6] = {0, 1, 2, 0, 2, 3};
 
-[[vk::push_constant]] ConstantBuffer<quad_constants> constants;
+[[vk::push_constant]] ConstantBuffer<quad_constants> Constants;
 
 [shader("vertex")]
-VertexOutput vertexMain(uint vertexId : SV_VertexID)
+vertex_output VertexMain(uint VertexId : SV_VertexID)
 {
-    VertexOutput output;
-    quad q = constants.Quads[vertexId / 6];
-    uint corner = kCorners[vertexId % 6];
+    vertex_output Output;
+    quad Q = Constants.Quads[VertexId / 6];
+    uint Corner = CORNERS[VertexId % 6];
 
-    float2 pixel = float2((corner == 1 || corner == 2) ? q.Max.x : q.Min.x, (corner >= 2) ? q.Max.y : q.Min.y);
-    output.position = float4(pixel / constants.PassSize * 2.0 - 1.0, 0.0, 1.0);
+    float2 Pixel = float2((Corner == 1 || Corner == 2) ? Q.Max.x : Q.Min.x, (Corner >= 2) ? Q.Max.y : Q.Min.y);
+    Output.Position = float4(Pixel / Constants.PassSize * 2.0 - 1.0, 0.0, 1.0);
 
-    uint c = q.Color;
-    output.color = float4(float(c & 0xff), float((c >> 8) & 0xff), float((c >> 16) & 0xff), float(c >> 24)) / 255.0;
-    return output;
+    uint C = Q.Color;
+    Output.Color = float4(float(C & 0xff), float((C >> 8) & 0xff), float((C >> 16) & 0xff), float(C >> 24)) / 255.0;
+    return Output;
 }
 
 [shader("fragment")]
-float4 fragmentMain(VertexOutput input) : SV_Target
+float4 FragmentMain(vertex_output Input) : SV_Target
 {
-    return input.color;
+    return Input.Color;
 }

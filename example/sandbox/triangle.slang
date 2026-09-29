@@ -1,26 +1,26 @@
 #include "triangle_shared.h"
 
-struct VertexOutput
+struct vertex_output
 {
-    float4 position : SV_Position;
-    float3 color : COLOR;
+    float4 Position : SV_Position;
+    float3 Color : COLOR;
 };
 
-static const float3 kColors[3] = { float3(1.0, 0.0, 0.0), float3(0.0, 1.0, 0.0), float3(0.0, 0.0, 1.0) };
+static const float3 COLORS[3] = { float3(1.0, 0.0, 0.0), float3(0.0, 1.0, 0.0), float3(0.0, 0.0, 1.0) };
 
-[[vk::push_constant]] ConstantBuffer<TriangleConstants> constants;
+[[vk::push_constant]] ConstantBuffer<triangle_constants> Constants;
 
 [shader("vertex")]
-VertexOutput vertexMain(uint vertexId : SV_VertexID)
+vertex_output VertexMain(uint VertexId : SV_VertexID)
 {
-    VertexOutput output;
-    output.position = float4(constants.positions[vertexId], 0.0, 1.0);
-    output.color = kColors[vertexId];
-    return output;
+    vertex_output Output;
+    Output.Position = float4(Constants.Positions[VertexId], 0.0, 1.0);
+    Output.Color = COLORS[VertexId];
+    return Output;
 }
 
 [shader("fragment")]
-float4 fragmentMain(VertexOutput input) : SV_Target
+float4 FragmentMain(vertex_output Input) : SV_Target
 {
-    return float4(input.color, 1.0);
+    return float4(Input.Color, 1.0);
 }

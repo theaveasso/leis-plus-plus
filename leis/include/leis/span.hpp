@@ -6,60 +6,60 @@
 #include "types.hpp"
 
 namespace leis {
-    template<typename T> struct Span
+    template<typename T> struct span
     {
-        T* data = nullptr;
-        size_t size = 0;
+        T* Data = nullptr;
+        size_t Size = 0;
 
-        constexpr Span() = default;
+        constexpr span() = default;
 
-        constexpr Span(T* values, size_t count) : data(values), size(count)
+        constexpr span(T* Values, size_t Count) : Data(Values), Size(Count)
         {
         }
 
-        template<size_t Count> constexpr Span(T (&values)[Count]) : data(values), size(Count)
+        template<size_t Count> constexpr span(T (&Values)[Count]) : Data(Values), Size(Count)
         {
         }
 
         template<typename U>
-        constexpr Span(Span<U> values)
+        constexpr span(span<U> Values)
             requires(detail::is_same_v<detail::remove_cv_t<U>, detail::remove_cv_t<T>> && detail::is_convertible_v<U*, T*>)
-            : Span(values.data, values.size)
+            : span(Values.Data, Values.Size)
         {
         }
 
         template<typename Container>
-        constexpr Span(Container&& values)
+        constexpr span(Container&& Values)
             requires(
-                detail::is_same_v<detail::remove_cv_t<detail::remove_pointer_t<decltype(values.data())>>, detail::remove_cv_t<T>> && detail::is_convertible_v<decltype(values.data()), T*> &&
-                detail::is_convertible_v<decltype(values.size()), size_t>
+                detail::is_same_v<detail::remove_cv_t<detail::remove_pointer_t<decltype(Values.data())>>, detail::remove_cv_t<T>> && detail::is_convertible_v<decltype(Values.data()), T*> &&
+                detail::is_convertible_v<decltype(Values.size()), size_t>
             )
-            : Span(values.data(), values.size())
+            : span(Values.data(), Values.size())
         {
         }
 
-        constexpr Span(std::initializer_list<detail::remove_const_t<T>> values)
+        constexpr span(std::initializer_list<detail::remove_const_t<T>> Values)
             requires detail::is_const_v<T>
-            : Span(values.begin(), values.size())
+            : span(Values.begin(), Values.size())
         {
         }
     };
 
-    struct ByteSpan
+    struct byte_span
     {
-        const byte* data = nullptr;
-        size_t size = 0;
+        const byte* Data = nullptr;
+        size_t Size = 0;
 
-        constexpr ByteSpan() = default;
+        constexpr byte_span() = default;
 
-        ByteSpan(const void* bytes, size_t byte_size) : data(static_cast<const byte*>(bytes)), size(byte_size)
+        byte_span(const void* Bytes, size_t ByteSize) : Data(static_cast<const byte*>(Bytes)), Size(ByteSize)
         {
         }
 
         template<typename T>
-        ByteSpan(const T& value)
+        byte_span(const T& Value)
             requires(__is_class(T) && !detail::is_volatile_v<T> && __is_trivially_copyable(T) && (sizeof(T) & 3u) == 0)
-            : data(reinterpret_cast<const byte*>(__builtin_addressof(value))), size(sizeof(T))
+            : Data(reinterpret_cast<const byte*>(__builtin_addressof(Value))), Size(sizeof(T))
         {
         }
     };

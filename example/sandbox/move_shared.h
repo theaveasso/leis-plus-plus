@@ -7,8 +7,8 @@ struct unit
 {
     float2 Position;
     float2 Velocity;
-    uint32 Color;
-    uint32 Pad;
+    u32 Color;
+    u32 Pad;
 };
 
 struct move_constants
@@ -16,8 +16,8 @@ struct move_constants
     unit* Units;
     quad* Quads;
     float2 PassSize;
-    uint32 Count;
-    float Dt;
+    u32 Count;
+    r32 Dt;
 };
 
 #if !defined(__SLANG__)

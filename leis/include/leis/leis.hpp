@@ -7,81 +7,81 @@ namespace leis {
 
     struct uint32x3
     {
-        uint32 x = 0;
-        uint32 y = 0;
-        uint32 z = 0;
+        u32 x = 0;
+        u32 y = 0;
+        u32 z = 0;
     };
 
-    struct Device;
-    struct Texture;
-    struct RenderView;
-    struct PSO;
-    struct CommandBuffer;
-    struct TimelineSemaphore;
-    struct GpuHeapOwner;
-    struct TextureHeapOwner;
+    struct device;
+    struct texture;
+    struct render_view;
+    struct pso;
+    struct command_buffer;
+    struct timeline_semaphore;
+    struct gpu_heap_owner;
+    struct texture_heap_owner;
 
-    enum class Error : uint8
+    enum error : u8
     {
-        NONE,
-        UNSUPPORTED,
-        DEVICE_LOST,
-        DRIVER_ERROR,
+        Error_None,
+        Error_Unsupported,
+        Error_DeviceLost,
+        Error_DriverError,
     };
 
-    enum class Format : uint8
+    enum format : u8
     {
-        RGBA8_SRGB,
-        BGRA8_SRGB,
-        D32_FLOAT,
-        UNDEFINED,
+        Format_RGBA8_SRGB,
+        Format_BGRA8_SRGB,
+        Format_D32_FLOAT,
+        Format_Undefined,
     };
 
-    enum class TextureUsage : uint32
+    enum texture_usage : u32
     {
-        NONE = 0,
-        SAMPLED = 1u << 0u,
-        COLOR_ATTACHMENT = 1u << 2u,
-        DEPTH_STENCIL_ATTACHMENT = 1u << 3u,
-        TRANSFER_DESTINATION = 1u << 5u,
+        TextureUsage_None = 0,
+        TextureUsage_Sampled = 1u << 0u,
+        TextureUsage_ColorAttachment = 1u << 2u,
+        TextureUsage_DepthStencilAttachment = 1u << 3u,
+        TextureUsage_TransferDestination = 1u << 5u,
     };
 
-    enum class LoadOp : uint8
+    enum load_op : u8
     {
-        LOAD,
-        CLEAR,
-        DISCARD,
+        LoadOp_Load,
+        LoadOp_Clear,
+        LoadOp_Discard,
     };
 
-    enum class StoreOp : uint8
+    enum store_op : u8
     {
-        STORE,
-        DISCARD,
+        StoreOp_Store,
+        StoreOp_Discard,
     };
 
-    enum class BlendOp : uint8
+    enum blend_op : u8
     {
-        ADD,
-        SUBTRACT,
-        REVERSE_SUBTRACT,
-        MIN,
-        MAX,
+        BlendOp_Add,
+        BlendOp_Subtract,
+        BlendOp_ReverseSubtract,
+        BlendOp_Min,
+        BlendOp_Max,
     };
 
-    enum class BlendFactor : uint8
+    enum blend_factor : u8
     {
-        ZERO,
-        ONE,
-        SRC_COLOR,
-        ONE_MINUS_SRC_COLOR,
-        DST_COLOR,
-        ONE_MINUS_DST_COLOR,
-        SRC_ALPHA,
-        ONE_MINUS_SRC_ALPHA,
-        SRC_ALPHA_SATURATE,
+        BlendFactor_Zero,
+        BlendFactor_One,
+        BlendFactor_SrcColor,
+        BlendFactor_OneMinusSrcColor,
+        BlendFactor_DstColor,
+        BlendFactor_OneMinusDstColor,
+        BlendFactor_SrcAlpha,
+        BlendFactor_OneMinusSrcAlpha,
+        BlendFactor_SrcAlphaSaturate,
     };
 
-    enum stage : uint64
+    enum stage : u64
     {
         Stage_None = 0,
         Stage_Vertex = 1ull << 0,
@@ -93,10 +93,10 @@ namespace leis {
     };
     constexpr stage operator|(stage Lhs, stage Rhs)
     {
-        return static_cast<stage>(static_cast<uint64>(Lhs) | static_cast<uint64>(Rhs));
+        return static_cast<stage>(static_cast<u64>(Lhs) | static_cast<u64>(Rhs));
     }
 
-    enum access : uint64
+    enum access : u64
     {
         Access_None = 0,
         Access_IndirectCommandRead = 1ull << 0,
@@ -110,137 +110,137 @@ namespace leis {
     };
     constexpr access operator|(access Lhs, access Rhs)
     {
-        return static_cast<access>(static_cast<uint64>(Lhs) | static_cast<uint64>(Rhs));
+        return static_cast<access>(static_cast<u64>(Lhs) | static_cast<u64>(Rhs));
     }
 
-    struct DeviceInit
+    struct device_init
     {
-        Device* device = nullptr;
-        Error error = Error::NONE;
+        device* Device = nullptr;
+        error Error = Error_None;
     };
 
-    struct DeviceDesc
+    struct device_desc
     {
-        const char* applicationName = "Leis";
-        void* window = nullptr;
-        Format swapchainFormat = Format::UNDEFINED;
-        uint32 desiredSwapchainImageCount = 2;
+        const char* ApplicationName = "Leis";
+        void* Window = nullptr;
+        format SwapchainFormat = Format_Undefined;
+        u32 DesiredSwapchainImageCount = 2;
     };
 
-    struct DeviceCaps
+    struct device_caps
     {
-        const char* deviceName = nullptr;
-        uint32 maxPushDataSize = 0;
+        const char* DeviceName = nullptr;
+        u32 MaxPushDataSize = 0;
     };
 
-    struct SwapchainFrame
+    struct swapchain_frame
     {
-        RenderView* view = nullptr;
-        uint32 extentX = 0;
-        uint32 extentY = 0;
+        render_view* View = nullptr;
+        u32 ExtentX = 0;
+        u32 ExtentY = 0;
     };
 
-    struct TimelinePoint
+    struct timeline_point
     {
-        TimelineSemaphore* semaphore = nullptr;
-        uint64 value = 0;
+        timeline_semaphore* Semaphore = nullptr;
+        u64 Value = 0;
     };
 
     struct clear_color
     {
-        float r = 0.0f;
-        float g = 0.0f;
-        float b = 0.0f;
-        float a = 1.0f;
+        r32 r = 0.0f;
+        r32 g = 0.0f;
+        r32 b = 0.0f;
+        r32 a = 1.0f;
     };
 
-    struct ColorAttachment
+    struct color_attachment
     {
-        RenderView* view = nullptr;
-        LoadOp load = LoadOp::LOAD;
-        StoreOp store = StoreOp::STORE;
+        render_view* View = nullptr;
+        load_op Load = LoadOp_Load;
+        store_op Store = StoreOp_Store;
         clear_color Clear = {};
     };
 
-    struct RenderingDesc
+    struct rendering_desc
     {
-        Span<const ColorAttachment> colors = {};
+        span<const color_attachment> Colors = {};
     };
 
-    struct BlendComponentState
+    struct blend_component_state
     {
-        BlendFactor src = BlendFactor::ONE;
-        BlendFactor dst = BlendFactor::ZERO;
-        BlendOp op = BlendOp::ADD;
+        blend_factor Src = BlendFactor_One;
+        blend_factor Dst = BlendFactor_Zero;
+        blend_op Op = BlendOp_Add;
     };
 
-    struct BlendState
+    struct blend_state
     {
-        bool enabled = false;
-        BlendComponentState color = {};
-        BlendComponentState alpha = {};
+        b32 Enabled = false;
+        blend_component_state Color = {};
+        blend_component_state Alpha = {};
     };
 
-    struct ColorTargetDesc
+    struct color_target_desc
     {
-        Format format = Format::UNDEFINED;
-        BlendState blend = {};
-        uint8 writeMask = 0xf;
+        format Format = Format_Undefined;
+        blend_state Blend = {};
+        u8 WriteMask = 0xf;
     };
 
-    struct GraphicsPSODesc
+    struct graphics_pso_desc
     {
-        Span<const uint32> vertexSpirv = {};
-        Span<const uint32> fragmentSpirv = {};
-        Span<const ColorTargetDesc> colorTargets = {};
+        span<const u32> VertexSpirv = {};
+        span<const u32> FragmentSpirv = {};
+        span<const color_target_desc> ColorTargets = {};
     };
 
-    struct ComputePSODesc
+    struct compute_pso_desc
     {
-        Span<const uint32> computeSpirv = {};
+        span<const u32> ComputeSpirv = {};
     };
 
-    template<typename T> struct GpuCpuRange
+    template<typename T> struct gpu_cpu_range
     {
-        T* cpu = nullptr;
-        T* gpu = nullptr;
-        uint64 size = 0; // Bytes, independent of T
+        T* Cpu = nullptr;
+        T* Gpu = nullptr;
+        u64 Size = 0; // Bytes, independent of T
     };
 
-    struct GpuHeap
+    struct gpu_heap
     {
-        GpuCpuRange<byte> range = {};
-        const GpuHeapOwner* owner = nullptr;
+        gpu_cpu_range<byte> Range = {};
+        const gpu_heap_owner* Owner = nullptr;
     };
 
-    [[nodiscard]] DeviceInit createDevice(const DeviceDesc& desc = {});
-    void destroyDevice(Device* device);
-    [[nodiscard]] const DeviceCaps& getDeviceCaps(const Device* device);
+    [[nodiscard]] device_init CreateDevice(const device_desc& Desc = {});
+    void DestroyDevice(device* Device);
+    [[nodiscard]] const device_caps& GetDeviceCaps(const device* Device);
 
-    void waitIdle(Device* device);
+    void WaitIdle(device* Device);
 
-    [[nodiscard]] SwapchainFrame acquire(Device* device);
-    void SubmitAndPresent(Device* device, Span<CommandBuffer* const> cmds, TimelinePoint completion);
+    [[nodiscard]] swapchain_frame Acquire(device* Device);
+    void SubmitAndPresent(device* Device, span<command_buffer* const> Cmds, timeline_point Completion);
 
-    [[nodiscard]] TimelineSemaphore* createTimelineSemaphore(Device* device, uint64 initialValue = 0);
-    void destroyTimelineSemaphore(TimelineSemaphore* semaphore);
-    void waitTimeline(TimelinePoint point);
+    [[nodiscard]] timeline_semaphore* CreateTimelineSemaphore(device* Device, u64 InitialValue = 0);
+    void DestroyTimelineSemaphore(timeline_semaphore* Semaphore);
+    void WaitTimeline(timeline_point Point);
 
-    [[nodiscard]] PSO* createGraphicsPSO(Device* device, const GraphicsPSODesc& desc);
-    [[nodiscard]] PSO* createComputePSO(Device* device, const ComputePSODesc& desc);
-    void destroyPSO(PSO* pso);
+    [[nodiscard]] pso* CreateGraphicsPSO(device* Device, const graphics_pso_desc& Desc);
+    [[nodiscard]] pso* CreateComputePSO(device* Device, const compute_pso_desc& Desc);
+    void DestroyPSO(pso* PSO);
 
-    [[nodiscard]] GpuHeap createGpuHeap(Device* device, uint64 byteCount);
-    void destroyGpuHeap(const GpuHeap& heap);
+    [[nodiscard]] gpu_heap CreateGpuHeap(device* Device, u64 ByteCount);
+    void DestroyGpuHeap(const gpu_heap& Heap);
 
-    [[nodiscard]] CommandBuffer* beginCommands(Device* device);
+    [[nodiscard]] command_buffer* BeginCommands(device* Device);
 
-    void Barrier(CommandBuffer* Cmd, stage Before, access BeforeAccess, stage After, access AfterAccess);
+    void Barrier(command_buffer* Cmd, stage Before, access BeforeAccess, stage After, access AfterAccess);
 
-    void BeginRendering(CommandBuffer* cmd, const RenderingDesc& desc);
-    void EndRendering(CommandBuffer* cmd);
-    void BindPSO(CommandBuffer* cmd, const PSO* pso);
-    void Draw(CommandBuffer* cmd, ByteSpan constants, uint32 vertexCount, uint32 instanceCount = 1, uint32 firstVertex = 0, uint32 firstInstance = 0);
-    void Dispatch(CommandBuffer* Cmd, ByteSpan Constants, uint32x3 GroupCount);
+    void BeginRendering(command_buffer* Cmd, const rendering_desc& Desc);
+    void EndRendering(command_buffer* Cmd);
+    void BindPSO(command_buffer* Cmd, const pso* PSO);
+    void Draw(command_buffer* Cmd, byte_span Constants, u32 VertexCount, u32 InstanceCount = 1, u32 FirstVertex = 0, u32 FirstInstance = 0);
+    void Dispatch(command_buffer* Cmd, byte_span Constants, uint32x3 GroupCount);
 
 } // namespace leis

@@ -4,7 +4,7 @@
 
 [shader("compute")]
 [numthreads(64, 1, 1)]
-void computeMain(uint3 ThreadId : SV_DispatchThreadID) {
+void ComputeMain(uint3 ThreadId : SV_DispatchThreadID) {
     if (ThreadId.x >= Constants.Count) return;
 
     unit U = Constants.Units[ThreadId.x];
