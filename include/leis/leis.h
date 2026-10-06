@@ -16,7 +16,21 @@ struct device_desc
     bool EnabledDebug = true;
 };
 
+struct graphics_pso_desc
+{
+    const char *VertexSpvPath;
+    const char *FragmentSpvPath;
+};
+
+struct compute_pso_desc
+{
+    const char *ComputeSpvPath;
+};
+
 [[nodiscard]] device *InitDevice(const device_desc *Desc);
 void DestroyDevice(device *Device);
 
+[[nodiscard]] pso *CreateGraphicsPSO(device *Device, const graphics_pso_desc *Desc);
+[[nodiscard]] pso *CreateComputePSO(device *Device, const compute_pso_desc *Desc);
+void DestroyPSO(pso *PSO);
 } // namespace leis

@@ -30,6 +30,14 @@ struct device
     ~device();
 };
 
+struct pso
+{
+    device *State;
+    VkPipeline Handle;
+    VkPipelineLayout Layout;
+    VkPipelineBindPoint BindPoint;
+};
+
 namespace
 {
 device *AbortDeviceInit(device *Device)
@@ -82,6 +90,22 @@ VKAPI_ATTR VkBool32 VKAPI_CALL DebugCallback(
 }
 #endif
 
+VkShaderModule CreateShaderModule(device *Device, std::vector<char> &code)
+{
+    const VkShaderModuleCreateInfo Info = {
+        .sType = VK_STRUCTURE_TYPE_SHADER_MODULE_CREATE_INFO,
+        .codeSize = code.size(),
+        .pCode = reinterpret_cast<const u32 *>(code.data()),
+    };
+    VkShaderModule Module = VK_NULL_HANDLE;
+    if(const VkResult Ret = Device->DispatchTable.createShaderModule(&Info, nullptr, &Module); Ret != VK_SUCCESS)
+    {
+        fprintf(stderr, "leis: createShaderModule failed %s\n", ToString(Ret));
+        return VK_NULL_HANDLE;
+    }
+    return Module;
+}
+
 } // namespace
 
 device::~device()
@@ -104,13 +128,13 @@ device *InitDevice(const device_desc *Desc)
                            .set_engine_name("LeisEngine")
                            .set_engine_version(0, 1)
                            .require_api_version(1, 3, 0)
-                           .set_debug_callback(DebugCallback)
+                           .set_debug_callback(Desc->EnabledDebug ? DebugCallback : nullptr)
                            .enable_extension(VK_KHR_WIN32_SURFACE_EXTENSION_NAME)
                            .request_validation_layers()
                            .build();
-    if(!InstanceRet.value())
+    if(!InstanceRet.has_value())
     {
-        fprintf(stderr, "jagfx: InstanceBuilder failed %s\n", InstanceRet.error().message().c_str());
+        fprintf(stderr, "leis: InstanceBuilder failed %s\n", InstanceRet.error().message().c_str());
         return AbortDeviceInit(Device);
     }
 
@@ -125,7 +149,7 @@ device *InitDevice(const device_desc *Desc)
     };
     if(const VkResult Ret = CreateWin32Surface(Device->Instance.instance, &SurfaceInfo, nullptr, &Device->Surface); Ret != VK_SUCCESS)
     {
-        fprintf(stderr, "jagfx: vkCreateWin32SurfaceKHR failed %s\n", ToString(Ret));
+        fprintf(stderr, "leis: vkCreateWin32SurfaceKHR failed %s\n", ToString(Ret));
         return AbortDeviceInit(Device);
     }
 
@@ -174,7 +198,7 @@ device *InitDevice(const device_desc *Desc)
     auto DeviceRet = DeviceBuilder.build();
     if(!DeviceRet.has_value())
     {
-        fprintf(stderr, "jagfx: DeviceBuilder failed %s\n", DeviceRet.error().message().c_str());
+        fprintf(stderr, "leis: DeviceBuilder failed %s\n", DeviceRet.error().message().c_str());
         return AbortDeviceInit(Device);
     }
 
@@ -184,7 +208,7 @@ device *InitDevice(const device_desc *Desc)
     auto QueueRet = Device->Device.get_queue_and_index(vkb::QueueType::graphics);
     if(!QueueRet.has_value())
     {
-        fprintf(stderr, "jagfx: GetQueueAndIndex failed %s\n", QueueRet.error().message().c_str());
+        fprintf(stderr, "leis: GetQueueAndIndex failed %s\n", QueueRet.error().message().c_str());
         return AbortDeviceInit(Device);
     }
     Device->Queue = QueueRet->first;
@@ -198,7 +222,7 @@ device *InitDevice(const device_desc *Desc)
                             .build();
     if(!SwapchainRet.has_value())
     {
-        fprintf(stderr, "jagfx: SwapcchainBuilder failed %s\n", SwapchainRet.error().message().c_str());
+        fprintf(stderr, "leis: SwapcchainBuilder failed %s\n", SwapchainRet.error().message().c_str());
         return AbortDeviceInit(Device);
     }
 
@@ -209,5 +233,153 @@ device *InitDevice(const device_desc *Desc)
 }
 
 void DestroyDevice(device *Device) { delete Device; }
+
+pso *CreateGraphicsPSO(device *Device, const graphics_pso_desc *Desc)
+{
+    VkShaderModule VertexModule = CreateShaderModule(Device, Desc->VertexSpvPath);
+    VkShaderModule FragmentModule = CreateShaderModule(Device, Desc->FragmentSpvPath);
+    if(VertexModule == VK_NULL_HANDLE || FragmentModule == VK_NULL_HANDLE)
+    {
+        return nullptr;
+    }
+
+    const VkPipelineShaderStageCreateInfo ShaderStagesInfo[2] = {
+        {
+            .sType = VK_STRUCTURE_TYPE_PIPELINE_SHADER_STAGE_CREATE_INFO,
+            .stage = VK_SHADER_STAGE_VERTEX_BIT,
+            .module = VertexModule,
+            .pName = "VertMain",
+        },
+        {
+            .sType = VK_STRUCTURE_TYPE_PIPELINE_SHADER_STAGE_CREATE_INFO,
+            .stage = VK_SHADER_STAGE_FRAGMENT_BIT,
+            .module = FragmentModule,
+            .pName = "FragMain",
+        },
+    };
+
+    const VkPipelineVertexInputStateCreateInfo VertexInputInfo = {
+        .sType = VK_STRUCTURE_TYPE_PIPELINE_VERTEX_INPUT_STATE_CREATE_INFO,
+    };
+
+    const VkPipelineInputAssemblyStateCreateInfo InputAssemblyInfo = {
+        .sType = VK_STRUCTURE_TYPE_PIPELINE_INPUT_ASSEMBLY_STATE_CREATE_INFO,
+        .topology = VK_PRIMITIVE_TOPOLOGY_LINE_LIST,
+        .primitiveRestartEnable = VK_FALSE,
+    };
+
+    const VkPipelineViewportStateCreateInfo ViewportInfo = {
+        .sType = VK_STRUCTURE_TYPE_PIPELINE_VIEWPORT_STATE_CREATE_INFO,
+        .viewportCount = 1,
+        .pViewports = nullptr,
+        .scissorCount = 1,
+        .pScissors = nullptr,
+    };
+
+    const VkPipelineRasterizationStateCreateInfo RasterizationInfo = {
+        .sType = VK_STRUCTURE_TYPE_PIPELINE_RASTERIZATION_STATE_CREATE_INFO,
+        .rasterizerDiscardEnable = VK_FALSE,
+        .polygonMode = VK_POLYGON_MODE_FILL,
+        .cullMode = VK_CULL_MODE_BACK_BIT,
+        .frontFace = VK_FRONT_FACE_CLOCKWISE,
+        .depthBiasEnable = VK_FALSE,
+        .lineWidth = 1.0f,
+    };
+
+    const VkPipelineDepthStencilStateCreateInfo DepthStencilInfo = {
+        .sType = VK_STRUCTURE_TYPE_PIPELINE_DEPTH_STENCIL_STATE_CREATE_INFO,
+        .depthCompareOp = VK_COMPARE_OP_ALWAYS,
+    };
+
+    const VkPipelineMultisampleStateCreateInfo MultisamplingInfo = {
+        .sType = VK_STRUCTURE_TYPE_PIPELINE_MULTISAMPLE_STATE_CREATE_INFO,
+        .rasterizationSamples = VK_SAMPLE_COUNT_1_BIT,
+        .sampleShadingEnable = VK_FALSE,
+    };
+
+    const VkPipelineColorBlendAttachmentState ColorBlendAttachment = {
+        .blendEnable = VK_FALSE,
+        .colorWriteMask = VK_COLOR_COMPONENT_B_BIT | VK_COLOR_COMPONENT_G_BIT | VK_COLOR_COMPONENT_B_BIT | VK_COLOR_COMPONENT_A_BIT,
+    };
+
+    const VkPipelineColorBlendStateCreateInfo ColorBlendingInfo = {
+        .sType = VK_STRUCTURE_TYPE_PIPELINE_COLOR_BLEND_STATE_CREATE_INFO,
+        .logicOpEnable = VK_FALSE,
+        .logicOp = VK_LOGIC_OP_COPY,
+        .attachmentCount = 1,
+        .pAttachments = &ColorBlendAttachment,
+        .blendConstants = {0.0f, 0.0f, 0.0f, 0.0f},
+    };
+
+    VkDynamicState DynamicStates[2] = {VK_DYNAMIC_STATE_VIEWPORT, VK_DYNAMIC_STATE_SCISSOR};
+    const VkPipelineDynamicStateCreateInfo DynamicInfo = {
+        .sType = VK_STRUCTURE_TYPE_PIPELINE_DYNAMIC_STATE_CREATE_INFO,
+        .dynamicStateCount = sizeof(DynamicStates) / sizeof(DynamicStates[0]),
+        .pDynamicStates = DynamicStates,
+    };
+
+    const VkPipelineRenderingCreateInfo PipelineRenderingInfo = {
+        .sType = VK_STRUCTURE_TYPE_PIPELINE_RENDERING_CREATE_INFO,
+        .colorAttachmentCount = 1,
+        .pColorAttachmentFormats = &Device->Swapchain.image_format,
+    };
+
+    const VkPipelineLayoutCreateInfo PipelineLayoutInfo = {
+        .sType = VK_STRUCTURE_TYPE_PIPELINE_LAYOUT_CREATE_INFO,
+        .setLayoutCount = 0,
+        .pushConstantRangeCount = 0,
+    };
+
+    VkPipelineLayout Layout = VK_NULL_HANDLE;
+    if(const VkResult Ret = Device->DispatchTable.createPipelineLayout(&PipelineLayoutInfo, nullptr, &Layout); Ret != VK_SUCCESS)
+    {
+        Device->DispatchTable.destroyShaderModule(VertexModule, nullptr);
+        Device->DispatchTable.destroyShaderModule(FragmentModule, nullptr);
+        fprintf(stderr, "leis: createPipelineLayout failed %s\n", ToString(Ret));
+        return nullptr;
+    }
+
+    const VkGraphicsPipelineCreateInfo PipelineInfo = {
+        .sType = VK_STRUCTURE_TYPE_GRAPHICS_PIPELINE_CREATE_INFO,
+        .pNext = &PipelineRenderingInfo,
+        .stageCount = 2,
+        .pStages = ShaderStagesInfo,
+        .pVertexInputState = &VertexInputInfo,
+        .pInputAssemblyState = &InputAssemblyInfo,
+        .pViewportState = &ViewportInfo,
+        .pRasterizationState = &RasterizationInfo,
+        .pMultisampleState = &MultisamplingInfo,
+        .pDepthStencilState = &DepthStencilInfo,
+        .pColorBlendState = &ColorBlendingInfo,
+        .pDynamicState = &DynamicInfo,
+        .layout = Layout,
+        .renderPass = VK_NULL_HANDLE,
+        .subpass = 0,
+    };
+
+    VkPipeline Pipeline = VK_NULL_HANDLE;
+    if(const VkResult Ret = Device->DispatchTable.createGraphicsPipelines(VK_NULL_HANDLE, 1, &PipelineInfo, nullptr, &Pipeline); Ret != VK_SUCCESS)
+    {
+        Device->DispatchTable.destroyPipelineLayout(Layout, nullptr);
+        Device->DispatchTable.destroyShaderModule(VertexModule, nullptr);
+        Device->DispatchTable.destroyShaderModule(FragmentModule, nullptr);
+        fprintf(stderr, "leis: createGraphicsPipelines failed %s\n", ToString(Ret));
+        return nullptr;
+    }
+
+    pso *PSO = new pso{.State = Device, .Handle = Pipeline, .Layout = Layout, .BindPoint = VK_PIPELINE_BIND_POINT_GRAPHICS};
+    Device->DispatchTable.destroyShaderModule(VertexModule, nullptr);
+    Device->DispatchTable.destroyShaderModule(FragmentModule, nullptr);
+    return PSO;
+}
+
+pso *CreateComputePSO(device *Device, const compute_pso_desc *Desc) {}
+
+void DestroyPSO(pso *PSO)
+{
+    PSO->State->DispatchTable.destroyPipelineLayout(PSO->Layout, nullptr);
+    PSO->State->DispatchTable.destroyPipeline(PSO->Handle, nullptr);
+    delete PSO;
+}
 
 } // namespace leis
