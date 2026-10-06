@@ -8,7 +8,15 @@ find_package(Vulkan REQUIRED COMPONENTS glslc)
 find_package(vk-bootstrap CONFIG REQUIRED)
 find_package(glfw3 CONFIG REQUIRED)
 
-add_library(leis STATIC include/leis/leis.h src/leis.cpp)
+add_library(
+    leis
+    STATIC
+    include/leis/platform/window.h
+    include/leis/native_window.h
+    include/leis/leis.h
+    src/platform/window.cpp
+    src/leis.cpp
+)
 
 add_library(leis::leis ALIAS leis)
 

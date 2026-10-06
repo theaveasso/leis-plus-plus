@@ -1,0 +1,16 @@
+#pragma once
+
+#include "leis/native_window.h"
+
+namespace leis
+{
+struct window;
+
+[[nodiscard]] window *OpenWindow(int Width, int Height, const char *Title);
+void CloseWindow(window *Window);
+native_window GetNativeWindow(window *Window);
+
+[[nodiscard]] bool WindowShouldClose(window *Window);
+
+void PumpEvents();
+} // namespace leis
