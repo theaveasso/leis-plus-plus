@@ -2,6 +2,9 @@ cmake_minimum_required(VERSION 3.28)
 
 project(leis VERSION 0.1.0 LANGUAGES CXX C)
 
+list(APPEND CMAKE_MODULE_PATH "${CMAKE_CURRENT_SOURCE_DIR}/cmake")
+include(LeisShaders)
+
 option(LEIS_BUILD_EXAMPLES "Build LEIS examples" ON)
 
 find_package(Vulkan REQUIRED COMPONENTS glslc)
