@@ -23,23 +23,24 @@ struct window
         fprintf(stderr, "window: glfwInit failed");
         return nullptr;
     }
-    window *Window = new window{};
     glfwWindowHint(GLFW_CLIENT_API, GLFW_NO_API);
     glfwWindowHint(GLFW_RESIZABLE, GLFW_TRUE);
-    Window->Handle = glfwCreateWindow(Width, Height, Title, nullptr, nullptr);
-    if(!Window->Handle)
+    GLFWwindow *Handle = glfwCreateWindow(Width, Height, Title, nullptr, nullptr);
+    if(!Handle)
     {
-        delete Window;
         fprintf(stderr, "window: glfwCreateWindow failed");
+        glfwTerminate();
         return nullptr;
     }
-    return Window;
+    return new window{.Handle = Handle};
+    ;
 }
 
 void CloseWindow(window *Window)
 {
     if(!Window->Handle) return;
     glfwDestroyWindow(Window->Handle);
+    delete Window;
     glfwTerminate();
 }
 
@@ -48,7 +49,7 @@ native_window GetNativeWindow(window *Window)
 #if defined(_WIN32)
     return {.Instance = GetModuleHandleW(nullptr), .Handle = glfwGetWin32Window(Window->Handle)};
 #else
-    return {}
+    return {};
 #endif
 }
 
