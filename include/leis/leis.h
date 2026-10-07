@@ -1,5 +1,7 @@
 #pragma once
 
+#include <cassert>
+#include <type_traits>
 #include <vector>
 
 #include "native_window.h"
@@ -12,6 +14,7 @@ namespace leis
 struct device;
 struct pso;
 struct command_buffer;
+struct gpu_heap_owner;
 
 enum class format : u8
 {
@@ -45,6 +48,20 @@ struct compute_pso_desc
     const char *ComputeSpvPath;
 };
 
+template<typename T>
+struct gpu_cpu_range
+{
+    T *Cpu = nullptr;
+    T *Gpu = nullptr;
+    u32 Count = 0;
+};
+
+struct gpu_heap
+{
+    gpu_cpu_range<u8> Range = {};
+    gpu_heap_owner *Owner = nullptr;
+};
+
 [[nodiscard]] device *InitDevice(const device_desc *Desc);
 void DestroyDevice(device *Device);
 void WaitIdle(device *Device);
@@ -52,6 +69,18 @@ void WaitIdle(device *Device);
 [[nodiscard]] pso *CreateGraphicsPSO(device *Device, const graphics_pso_desc *Desc);
 [[nodiscard]] pso *CreateComputePSO(device *Device, const compute_pso_desc *Desc);
 void DestroyPSO(pso *PSO);
+
+[[nodiscard]] gpu_heap CreateGpuHeap(device *Device, u64 Size);
+void DestroyGpuHeap(device *Device, gpu_heap Heap);
+
+template<typename T>
+[[nodiscard]] gpu_cpu_range<T> Allocate(gpu_heap *Heap, u64 *Offset, u32 Count)
+{
+    static_assert(std::is_trivially_copyable_v<T>);
+    const u64 Start = (*Offset + alignof(T) - 1) & ~u64(alignof(T) - 1);
+    *Offset = Start + u64(Count) * sizeof(T);
+    return {.Cpu = Heap->Range.Cpu ? (T *)(Heap->Range.Cpu + Start) : nullptr, .Gpu = (T *)(Heap->Range.Gpu + Start), .Count = Count};
+}
 
 [[nodiscard]] command_buffer *BeginCommands(device *Device);
 void BeginRendering(command_buffer *Commands);
