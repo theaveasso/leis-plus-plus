@@ -1,4 +1,7 @@
 #include "leis/leis.h"
+#include <cstdio>
+#include <vector>
+#include <vulkan/vulkan_core.h>
 
 // clang-format off
 #define VK_USE_PLATFORM_WIN32_KHR
@@ -16,7 +19,7 @@ struct device
     vkb::InstanceDispatchTable InstanceDispatchTable;
     VkSurfaceKHR Surface = VK_NULL_HANDLE;
     vkb::PhysicalDevice PhysicalDevice;
-    vkb::Device Device;
+    vkb::Device LogicalDevice;
     vkb::DispatchTable DispatchTable;
     VkQueue Queue = VK_NULL_HANDLE;
     u32 QueueFamily;
@@ -90,12 +93,13 @@ VKAPI_ATTR VkBool32 VKAPI_CALL DebugCallback(
 }
 #endif
 
-VkShaderModule CreateShaderModule(device *Device, std::vector<char> &code)
+VkShaderModule CreateShaderModule(device *Device, const std::vector<u32> &Code)
 {
+    if(Code.empty()) return VK_NULL_HANDLE;
     const VkShaderModuleCreateInfo Info = {
         .sType = VK_STRUCTURE_TYPE_SHADER_MODULE_CREATE_INFO,
-        .codeSize = code.size(),
-        .pCode = reinterpret_cast<const u32 *>(code.data()),
+        .codeSize = Code.size() * sizeof(u32),
+        .pCode = Code.data(),
     };
     VkShaderModule Module = VK_NULL_HANDLE;
     if(const VkResult Ret = Device->DispatchTable.createShaderModule(&Info, nullptr, &Module); Ret != VK_SUCCESS)
@@ -106,143 +110,8 @@ VkShaderModule CreateShaderModule(device *Device, std::vector<char> &code)
     return Module;
 }
 
-} // namespace
-
-device::~device()
+pso *BuildGraphicsPipeline(device *Device, VkShaderModule VertexModule, VkShaderModule FragmentModule)
 {
-    vkb::destroy_swapchain(Swapchain);
-    vkb::destroy_device(Device);
-    vkb::destroy_surface(Instance, Surface);
-    vkb::destroy_instance(Instance);
-}
-
-device *InitDevice(const device_desc *Desc)
-{
-    device *Device = new device{};
-
-    vkb::InstanceBuilder InstanceBuilder;
-    auto InstanceRet = InstanceBuilder //
-                           .use_default_debug_messenger()
-                           .set_app_name(Desc->ApplicationName)
-                           .set_app_version(1, 0)
-                           .set_engine_name("LeisEngine")
-                           .set_engine_version(0, 1)
-                           .require_api_version(1, 3, 0)
-                           .set_debug_callback(Desc->EnabledDebug ? DebugCallback : nullptr)
-                           .enable_extension(VK_KHR_WIN32_SURFACE_EXTENSION_NAME)
-                           .request_validation_layers()
-                           .build();
-    if(!InstanceRet.has_value())
-    {
-        fprintf(stderr, "leis: InstanceBuilder failed %s\n", InstanceRet.error().message().c_str());
-        return AbortDeviceInit(Device);
-    }
-
-    Device->Instance = InstanceRet.value();
-    Device->InstanceDispatchTable = Device->Instance.make_table();
-
-    auto CreateWin32Surface = LoadInstanceProc<PFN_vkCreateWin32SurfaceKHR>(Device->Instance, "vkCreateWin32SurfaceKHR");
-    const VkWin32SurfaceCreateInfoKHR SurfaceInfo = {
-        .sType = VK_STRUCTURE_TYPE_WIN32_SURFACE_CREATE_INFO_KHR,
-        .hinstance = (HINSTANCE)Desc->Window.Instance,
-        .hwnd = (HWND)Desc->Window.Handle,
-    };
-    if(const VkResult Ret = CreateWin32Surface(Device->Instance.instance, &SurfaceInfo, nullptr, &Device->Surface); Ret != VK_SUCCESS)
-    {
-        fprintf(stderr, "leis: vkCreateWin32SurfaceKHR failed %s\n", ToString(Ret));
-        return AbortDeviceInit(Device);
-    }
-
-    vkb::PhysicalDeviceSelector PhysicalDeviceSelector(Device->Instance);
-    auto PhysicalDeviceRet = PhysicalDeviceSelector //
-                                 .set_minimum_version(1, 3)
-                                 .prefer_gpu_device_type(vkb::PreferredDeviceType::discrete)
-                                 .set_surface(Device->Surface)
-                                 .set_required_features_11({
-                                     .sType = VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_VULKAN_1_1_FEATURES,
-                                     .shaderDrawParameters = VK_TRUE,
-                                 })
-                                 .set_required_features_12({
-                                     .sType = VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_VULKAN_1_2_FEATURES,
-                                     .scalarBlockLayout = VK_TRUE,
-                                     .timelineSemaphore = VK_TRUE,
-                                     .bufferDeviceAddress = VK_TRUE,
-                                 })
-                                 .set_required_features_13({
-                                     .sType = VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_VULKAN_1_3_FEATURES,
-                                     .synchronization2 = VK_TRUE,
-                                     .dynamicRendering = VK_TRUE,
-                                 })
-                                 .select();
-    if(!PhysicalDeviceRet.has_value())
-    {
-        fprintf(stderr, "%s\n", PhysicalDeviceRet.error().message().c_str());
-        if(PhysicalDeviceRet.error() == vkb::PhysicalDeviceError::no_suitable_device)
-        {
-            const auto &DetailedReasons = PhysicalDeviceRet.detailed_failure_reasons();
-            if(!DetailedReasons.empty())
-            {
-                fprintf(stderr, "GPU Selection failure reasons:\n");
-                for(const std::string &Reasons : DetailedReasons)
-                {
-                    fprintf(stderr, "%s:\n", Reasons.c_str());
-                }
-            }
-        }
-        return AbortDeviceInit(Device);
-    }
-
-    Device->PhysicalDevice = PhysicalDeviceRet.value();
-
-    vkb::DeviceBuilder DeviceBuilder(Device->PhysicalDevice);
-    auto DeviceRet = DeviceBuilder.build();
-    if(!DeviceRet.has_value())
-    {
-        fprintf(stderr, "leis: DeviceBuilder failed %s\n", DeviceRet.error().message().c_str());
-        return AbortDeviceInit(Device);
-    }
-
-    Device->Device = DeviceRet.value();
-    Device->DispatchTable = Device->Device.make_table();
-
-    auto QueueRet = Device->Device.get_queue_and_index(vkb::QueueType::graphics);
-    if(!QueueRet.has_value())
-    {
-        fprintf(stderr, "leis: GetQueueAndIndex failed %s\n", QueueRet.error().message().c_str());
-        return AbortDeviceInit(Device);
-    }
-    Device->Queue = QueueRet->first;
-    Device->QueueFamily = QueueRet->second;
-
-    vkb::SwapchainBuilder SwapchainBuilder(Device->Device);
-    auto SwapchainRet = SwapchainBuilder //
-                            .set_old_swapchain(Device->Swapchain)
-                            .set_desired_min_image_count(Desc->DesiredSwapchainImageCount)
-                            .set_desired_present_mode(VK_PRESENT_MODE_MAILBOX_KHR)
-                            .build();
-    if(!SwapchainRet.has_value())
-    {
-        fprintf(stderr, "leis: SwapcchainBuilder failed %s\n", SwapchainRet.error().message().c_str());
-        return AbortDeviceInit(Device);
-    }
-
-    vkb::destroy_swapchain(Device->Swapchain);
-    Device->Swapchain = SwapchainRet.value();
-
-    return Device;
-}
-
-void DestroyDevice(device *Device) { delete Device; }
-
-pso *CreateGraphicsPSO(device *Device, const graphics_pso_desc *Desc)
-{
-    VkShaderModule VertexModule = CreateShaderModule(Device, Desc->VertexSpvPath);
-    VkShaderModule FragmentModule = CreateShaderModule(Device, Desc->FragmentSpvPath);
-    if(VertexModule == VK_NULL_HANDLE || FragmentModule == VK_NULL_HANDLE)
-    {
-        return nullptr;
-    }
-
     const VkPipelineShaderStageCreateInfo ShaderStagesInfo[2] = {
         {
             .sType = VK_STRUCTURE_TYPE_PIPELINE_SHADER_STAGE_CREATE_INFO,
@@ -264,7 +133,7 @@ pso *CreateGraphicsPSO(device *Device, const graphics_pso_desc *Desc)
 
     const VkPipelineInputAssemblyStateCreateInfo InputAssemblyInfo = {
         .sType = VK_STRUCTURE_TYPE_PIPELINE_INPUT_ASSEMBLY_STATE_CREATE_INFO,
-        .topology = VK_PRIMITIVE_TOPOLOGY_LINE_LIST,
+        .topology = VK_PRIMITIVE_TOPOLOGY_TRIANGLE_LIST,
         .primitiveRestartEnable = VK_FALSE,
     };
 
@@ -299,7 +168,7 @@ pso *CreateGraphicsPSO(device *Device, const graphics_pso_desc *Desc)
 
     const VkPipelineColorBlendAttachmentState ColorBlendAttachment = {
         .blendEnable = VK_FALSE,
-        .colorWriteMask = VK_COLOR_COMPONENT_B_BIT | VK_COLOR_COMPONENT_G_BIT | VK_COLOR_COMPONENT_B_BIT | VK_COLOR_COMPONENT_A_BIT,
+        .colorWriteMask = VK_COLOR_COMPONENT_R_BIT | VK_COLOR_COMPONENT_G_BIT | VK_COLOR_COMPONENT_B_BIT | VK_COLOR_COMPONENT_A_BIT,
     };
 
     const VkPipelineColorBlendStateCreateInfo ColorBlendingInfo = {
@@ -333,8 +202,6 @@ pso *CreateGraphicsPSO(device *Device, const graphics_pso_desc *Desc)
     VkPipelineLayout Layout = VK_NULL_HANDLE;
     if(const VkResult Ret = Device->DispatchTable.createPipelineLayout(&PipelineLayoutInfo, nullptr, &Layout); Ret != VK_SUCCESS)
     {
-        Device->DispatchTable.destroyShaderModule(VertexModule, nullptr);
-        Device->DispatchTable.destroyShaderModule(FragmentModule, nullptr);
         fprintf(stderr, "leis: createPipelineLayout failed %s\n", ToString(Ret));
         return nullptr;
     }
@@ -360,25 +227,169 @@ pso *CreateGraphicsPSO(device *Device, const graphics_pso_desc *Desc)
     VkPipeline Pipeline = VK_NULL_HANDLE;
     if(const VkResult Ret = Device->DispatchTable.createGraphicsPipelines(VK_NULL_HANDLE, 1, &PipelineInfo, nullptr, &Pipeline); Ret != VK_SUCCESS)
     {
-        Device->DispatchTable.destroyPipelineLayout(Layout, nullptr);
-        Device->DispatchTable.destroyShaderModule(VertexModule, nullptr);
-        Device->DispatchTable.destroyShaderModule(FragmentModule, nullptr);
         fprintf(stderr, "leis: createGraphicsPipelines failed %s\n", ToString(Ret));
         return nullptr;
     }
 
-    pso *PSO = new pso{.State = Device, .Handle = Pipeline, .Layout = Layout, .BindPoint = VK_PIPELINE_BIND_POINT_GRAPHICS};
+    return new pso{.State = Device, .Handle = Pipeline, .Layout = Layout, .BindPoint = VK_PIPELINE_BIND_POINT_GRAPHICS};
+}
+
+} // namespace
+
+device::~device()
+{
+    if(LogicalDevice.device != VK_NULL_HANDLE)
+    {
+        DispatchTable.deviceWaitIdle();
+        vkb::destroy_swapchain(Swapchain);
+        vkb::destroy_device(LogicalDevice);
+    }
+    if(Instance.instance != VK_NULL_HANDLE)
+    {
+        if(Surface) vkb::destroy_surface(Instance, Surface);
+        vkb::destroy_instance(Instance);
+    }
+}
+
+device *InitDevice(const device_desc *Desc)
+{
+    device *Device = new device{};
+
+    vkb::InstanceBuilder InstanceBuilder;
+    InstanceBuilder //
+        .set_app_name(Desc->ApplicationName)
+        .set_app_version(1, 0)
+        .set_engine_name("LeisEngine")
+        .set_engine_version(0, 1)
+        .enable_extension(VK_KHR_WIN32_SURFACE_EXTENSION_NAME)
+        .require_api_version(1, 3, 0);
+    if(Desc->EnableValidation) InstanceBuilder.request_validation_layers().set_debug_callback(DebugCallback);
+    auto InstanceRet = InstanceBuilder.build();
+
+    if(!InstanceRet.has_value())
+    {
+        fprintf(stderr, "leis: InstanceBuilder failed %s\n", InstanceRet.error().message().c_str());
+        return AbortDeviceInit(Device);
+    }
+
+    Device->Instance = InstanceRet.value();
+    Device->InstanceDispatchTable = Device->Instance.make_table();
+
+    auto CreateWin32Surface = LoadInstanceProc<PFN_vkCreateWin32SurfaceKHR>(Device->Instance, "vkCreateWin32SurfaceKHR");
+    const VkWin32SurfaceCreateInfoKHR SurfaceInfo = {
+        .sType = VK_STRUCTURE_TYPE_WIN32_SURFACE_CREATE_INFO_KHR,
+        .hinstance = (HINSTANCE)Desc->Window.Instance,
+        .hwnd = (HWND)Desc->Window.Handle,
+    };
+    if(const VkResult Ret = CreateWin32Surface(Device->Instance.instance, &SurfaceInfo, nullptr, &Device->Surface); Ret != VK_SUCCESS)
+    {
+        fprintf(stderr, "leis: vkCreateWin32SurfaceKHR failed %s\n", ToString(Ret));
+        return AbortDeviceInit(Device);
+    }
+
+    vkb::PhysicalDeviceSelector PhysicalDeviceSelector(Device->Instance);
+    PhysicalDeviceSelector //
+        .set_minimum_version(1, 3)
+        .prefer_gpu_device_type(vkb::PreferredDeviceType::discrete)
+        .set_surface(Device->Surface)
+        .set_required_features_11({
+            .sType = VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_VULKAN_1_1_FEATURES,
+            .shaderDrawParameters = VK_TRUE,
+        })
+        .set_required_features_12({
+            .sType = VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_VULKAN_1_2_FEATURES,
+            .scalarBlockLayout = VK_TRUE,
+            .timelineSemaphore = VK_TRUE,
+            .bufferDeviceAddress = VK_TRUE,
+        })
+        .set_required_features_13({
+            .sType = VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_VULKAN_1_3_FEATURES,
+            .synchronization2 = VK_TRUE,
+            .dynamicRendering = VK_TRUE,
+        });
+    auto PhysicalDeviceRet = PhysicalDeviceSelector.select();
+    if(!PhysicalDeviceRet.has_value())
+    {
+        fprintf(stderr, "%s\n", PhysicalDeviceRet.error().message().c_str());
+        if(PhysicalDeviceRet.error() == vkb::PhysicalDeviceError::no_suitable_device)
+        {
+            const auto &DetailedReasons = PhysicalDeviceRet.detailed_failure_reasons();
+            if(!DetailedReasons.empty())
+            {
+                fprintf(stderr, "GPU Selection failure reasons:\n");
+                for(const std::string &Reasons : DetailedReasons)
+                {
+                    fprintf(stderr, "%s:\n", Reasons.c_str());
+                }
+            }
+        }
+        return AbortDeviceInit(Device);
+    }
+
+    Device->PhysicalDevice = PhysicalDeviceRet.value();
+
+    vkb::DeviceBuilder DeviceBuilder(Device->PhysicalDevice);
+    auto DeviceRet = DeviceBuilder.build();
+    if(!DeviceRet.has_value())
+    {
+        fprintf(stderr, "leis: DeviceBuilder failed %s\n", DeviceRet.error().message().c_str());
+        return AbortDeviceInit(Device);
+    }
+
+    Device->LogicalDevice = DeviceRet.value();
+    Device->DispatchTable = Device->LogicalDevice.make_table();
+
+    auto QueueRet = Device->LogicalDevice.get_queue_and_index(vkb::QueueType::graphics);
+    if(!QueueRet.has_value())
+    {
+        fprintf(stderr, "leis: GetQueueAndIndex failed %s\n", QueueRet.error().message().c_str());
+        return AbortDeviceInit(Device);
+    }
+    Device->Queue = QueueRet->first;
+    Device->QueueFamily = QueueRet->second;
+
+    vkb::SwapchainBuilder SwapchainBuilder(Device->LogicalDevice);
+    SwapchainBuilder //
+        .set_old_swapchain(Device->Swapchain)
+        .set_desired_min_image_count(Desc->DesiredSwapchainImageCount)
+        .set_desired_present_mode(VK_PRESENT_MODE_MAILBOX_KHR);
+    auto SwapchainRet = SwapchainBuilder.build();
+    if(!SwapchainRet.has_value())
+    {
+        fprintf(stderr, "leis: SwapcchainBuilder failed %s\n", SwapchainRet.error().message().c_str());
+        return AbortDeviceInit(Device);
+    }
+
+    vkb::destroy_swapchain(Device->Swapchain);
+    Device->Swapchain = SwapchainRet.value();
+
+    return Device;
+}
+
+void DestroyDevice(device *Device) { delete Device; }
+
+pso *CreateGraphicsPSO(device *Device, const graphics_pso_desc *Desc)
+{
+    VkShaderModule VertexModule = CreateShaderModule(Device, Desc->VertexSpv);
+    VkShaderModule FragmentModule = CreateShaderModule(Device, Desc->FragmentSpv);
+
+    pso *PSO = nullptr;
+    if(VertexModule != VK_NULL_HANDLE && FragmentModule != VK_NULL_HANDLE)
+        PSO = BuildGraphicsPipeline(Device, VertexModule, FragmentModule);
+    else
+        fprintf(stderr, "leis: CreateGraphicsPSO: CreateShaderModule failed (v:%s, f:%s)\n", VertexModule ? "ok" : "FAILED", FragmentModule ? "ok" : "FAILED");
     Device->DispatchTable.destroyShaderModule(VertexModule, nullptr);
     Device->DispatchTable.destroyShaderModule(FragmentModule, nullptr);
     return PSO;
 }
 
-pso *CreateComputePSO(device *Device, const compute_pso_desc *Desc) {}
+pso *CreateComputePSO(device *Device, const compute_pso_desc *Desc) { return nullptr; }
 
 void DestroyPSO(pso *PSO)
 {
-    PSO->State->DispatchTable.destroyPipelineLayout(PSO->Layout, nullptr);
+    if(!PSO) return;
     PSO->State->DispatchTable.destroyPipeline(PSO->Handle, nullptr);
+    PSO->State->DispatchTable.destroyPipelineLayout(PSO->Layout, nullptr);
     delete PSO;
 }
 

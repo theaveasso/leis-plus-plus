@@ -1,5 +1,7 @@
 #pragma once
 
+#include <vector>
+
 #include "native_window.h"
 #include "types.h"
 
@@ -13,13 +15,17 @@ struct device_desc
     native_window Window = {};
     const char *ApplicationName = "Leis";
     u32 DesiredSwapchainImageCount = 3;
-    bool EnabledDebug = true;
+#if defined(NDEBUG)
+    bool EnableValidation = false;
+#else
+    bool EnableValidation = true;
+#endif
 };
 
 struct graphics_pso_desc
 {
-    const char *VertexSpvPath;
-    const char *FragmentSpvPath;
+    std::vector<u32> VertexSpv;
+    std::vector<u32> FragmentSpv;
 };
 
 struct compute_pso_desc
