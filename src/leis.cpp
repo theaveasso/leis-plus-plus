@@ -461,7 +461,7 @@ device *InitDevice(const device_desc *Desc)
 
     Device->PresentContextCount = Desc->DesiredSwapchainImageCount;
     Device->SwapchainFormat = Desc->DesiredSwapchainFormat;
-    if(!RecreateSwapchain(Device)) AbortDeviceInit(Device);
+    if(!RecreateSwapchain(Device)) return AbortDeviceInit(Device);
     Device->SwapchainFormat = FromVk(Device->Swapchain.image_format);
     Device->PresentContextCount = Device->Swapchain.image_count;
 
@@ -601,6 +601,7 @@ void BeginRendering(command_buffer *Commands)
         .pColorAttachments = &ColorAttachment,
     };
     Device->DispatchTable.cmdBeginRendering(Commands->Handle, &RenderingInfo);
+    Device->SwapchainImageRendered = true;
 
     const VkViewport Viewport = {.width = (f32)Extent.width, .height = (f32)Extent.height, .maxDepth = 1};
     const VkRect2D Scissor = {.offset = {0, 0}, .extent = Extent};
@@ -730,7 +731,6 @@ void SubmitAndPresent(command_buffer *Commands)
     const VkResult Ret = Device->DispatchTable.queuePresentKHR(Device->Queue, &PresentInfo);
     Ctx.PresentPending = true;
     Device->SwapchainAcquired = false;
-    Device->SwapchainImageRendered = true;
     Device->NextPresentContext = (Device->NextPresentContext + 1) % Device->PresentContextCount;
 
     if(Ret == VK_ERROR_OUT_OF_DATE_KHR || Ret == VK_SUBOPTIMAL_KHR) Device->SwapchainRecreate = true;
