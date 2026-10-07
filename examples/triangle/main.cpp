@@ -63,7 +63,7 @@ int main()
         leis::command_buffer *Cmd = leis::BeginCommands(Device);
         leis::BeginRendering(Cmd);
         leis::BindPSO(Cmd, Pipeline);
-        leis::Draw(Cmd, 3);
+        leis::Draw(Cmd, nullptr, 3);
         leis::EndRendering(Cmd);
         leis::SubmitAndPresent(Cmd);
         leis::PumpEvents();

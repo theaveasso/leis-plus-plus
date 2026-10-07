@@ -57,6 +57,7 @@ struct device
     present_context PresentContexts[MAX_SWAPCHAIN_IMAGE];
     u32 PresentContextCount = 0;
     u32 NextPresentContext = 0;
+    VkPipelineLayout PipelineLayout = VK_NULL_HANDLE;
 
     device() = default;
     device(device &device) = delete;
@@ -70,7 +71,6 @@ struct pso
 {
     device *State;
     VkPipeline Handle;
-    VkPipelineLayout Layout;
     VkPipelineBindPoint BindPoint;
 };
 
@@ -255,13 +255,6 @@ pso *BuildGraphicsPipeline(device *Device, VkShaderModule VertexModule, VkShader
         .pushConstantRangeCount = 0,
     };
 
-    VkPipelineLayout Layout = VK_NULL_HANDLE;
-    if(const VkResult Ret = Device->DispatchTable.createPipelineLayout(&PipelineLayoutInfo, nullptr, &Layout); Ret != VK_SUCCESS)
-    {
-        fprintf(stderr, "leis: createPipelineLayout failed %s\n", ToString(Ret));
-        return nullptr;
-    }
-
     const VkGraphicsPipelineCreateInfo PipelineInfo = {
         .sType = VK_STRUCTURE_TYPE_GRAPHICS_PIPELINE_CREATE_INFO,
         .pNext = &PipelineRenderingInfo,
@@ -275,7 +268,7 @@ pso *BuildGraphicsPipeline(device *Device, VkShaderModule VertexModule, VkShader
         .pDepthStencilState = &DepthStencilInfo,
         .pColorBlendState = &ColorBlendingInfo,
         .pDynamicState = &DynamicInfo,
-        .layout = Layout,
+        .layout = Device->PipelineLayout,
         .renderPass = VK_NULL_HANDLE,
         .subpass = 0,
     };
@@ -287,7 +280,7 @@ pso *BuildGraphicsPipeline(device *Device, VkShaderModule VertexModule, VkShader
         return nullptr;
     }
 
-    return new pso{.State = Device, .Handle = Pipeline, .Layout = Layout, .BindPoint = VK_PIPELINE_BIND_POINT_GRAPHICS};
+    return new pso{.State = Device, .Handle = Pipeline, .BindPoint = VK_PIPELINE_BIND_POINT_GRAPHICS};
 }
 
 bool RecreateSwapchain(device *Device)
@@ -348,6 +341,7 @@ device::~device()
     if(LogicalDevice.device != VK_NULL_HANDLE)
     {
         WaitIdle(this);
+        DispatchTable.destroyPipelineLayout(PipelineLayout, nullptr);
         for(u32 Index = 0; Index < PresentContextCount; ++Index)
         {
             present_context &Ctx = PresentContexts[Index];
@@ -504,6 +498,14 @@ device *InitDevice(const device_desc *Desc)
         Device->DispatchTable.createFence(&FenceInfo, nullptr, &Ctx.Presented);
     }
 
+    const VkPushConstantRange RootRange = {.stageFlags = VK_SHADER_STAGE_ALL, .offset = 0, .size = MAX_ROOT_SIZE};
+    CONST VkPipelineLayoutCreateInfo LayoutInfo = {
+        .sType = VK_STRUCTURE_TYPE_PIPELINE_LAYOUT_CREATE_INFO,
+        .pushConstantRangeCount = 1,
+        .pPushConstantRanges = &RootRange,
+    };
+    Device->DispatchTable.createPipelineLayout(&LayoutInfo, nullptr, &Device->PipelineLayout);
+
     return Device;
 }
 
@@ -549,7 +551,6 @@ void DestroyPSO(pso *PSO)
 {
     if(!PSO) return;
     PSO->State->DispatchTable.destroyPipeline(PSO->Handle, nullptr);
-    PSO->State->DispatchTable.destroyPipelineLayout(PSO->Layout, nullptr);
     delete PSO;
 }
 
@@ -621,9 +622,10 @@ void BindPSO(command_buffer *Commands, const pso *PSO)
     Device->DispatchTable.cmdBindPipeline(Commands->Handle, PSO->BindPoint, PSO->Handle);
 }
 
-void Draw(command_buffer *Commands, u32 VertexCount, u32 InstanceCount, u32 FirstVertex, u32 FirstInstance)
+void Draw(command_buffer *Commands, const void *Root, u32 RootSize, u32 VertexCount, u32 InstanceCount, u32 FirstVertex, u32 FirstInstance)
 {
     device *Device = Commands->State;
+    if(RootSize) Device->DispatchTable.cmdPushConstants(Commands->Handle, Device->PipelineLayout, VK_SHADER_STAGE_ALL, 0, RootSize, Root);
     Device->DispatchTable.cmdDraw(Commands->Handle, VertexCount, InstanceCount, FirstVertex, FirstInstance);
 }
 

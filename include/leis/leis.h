@@ -5,6 +5,8 @@
 #include "native_window.h"
 #include "types.h"
 
+constexpr u32 MAX_ROOT_SIZE = 128;
+
 namespace leis
 {
 struct device;
@@ -55,7 +57,14 @@ void DestroyPSO(pso *PSO);
 void BeginRendering(command_buffer *Commands);
 void EndRendering(command_buffer *Commands);
 void BindPSO(command_buffer *Commands, const pso *PSO);
-void Draw(command_buffer *Commands, u32 VertexCount, u32 InstanceCount = 1, u32 FirstVertex = 0, u32 FirstInstance = 0);
+void Draw(command_buffer *Commands, const void *Root, u32 RootSize, u32 VertexCount, u32 InstanceCount = 1, u32 FirstVertex = 0, u32 FirstInstance = 0);
+
+template<typename T>
+void Draw(command_buffer *Commands, const T &Root, u32 VertexCount, u32 InstanceCount = 1, u32 FirstVertex = 0, u32 FirstInstance = 0)
+{
+    static_assert(sizeof(T) % 4 == 0 && sizeof(T) <= MAX_ROOT_SIZE);
+    Draw(Commands, &Root, sizeof(T), VertexCount, InstanceCount, FirstVertex, FirstInstance);
+}
 
 [[nodiscard]] bool Acquire(device *Device);
 void SubmitAndPresent(command_buffer *Commands);
