@@ -8,8 +8,10 @@ if (-not $env:VSCMD_VER) {
     Enter-VsDevShell -VsInstallPath $vs -SkipAutomaticLocation -DevCmdArguments "-arch=x64 -host_arch=x64" | Out-Null
 }
 
-cmake --preset $Preset
-if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+if (-not (Test-Path "build/$Preset/build.ninja")) {
+    cmake --preset $Preset
+    if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+}
 
 cmake --build --preset $Preset
 exit $LASTEXITCODE
