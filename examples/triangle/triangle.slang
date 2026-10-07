@@ -9,7 +9,7 @@ struct VSOutput {
 }
 
 static const float2 POSITIONS[3] = { float2(0.0, -0.5), float2(0.5, 0.5), float2(-0.5, 0.5) };
-static const float3 COLORS[3] = { float3(1, 0, 0), float3(0, 1, 0), float3(0, 1, 0) };
+static const float3 COLORS[3] = { float3(1, 0, 0), float3(0, 1, 0), float3(0, 0, 1) };
 
 [shader("vertex")]
 VSOutput VertMain(uint VertexId : SV_VertexID) {

@@ -1,17 +1,35 @@
 #include "leis/leis.h"
+#include <cstddef>
 #include <cstdio>
 #include <vector>
 #include <vulkan/vulkan_core.h>
 
 // clang-format off
 #define VK_USE_PLATFORM_WIN32_KHR
-#include <vulkan/vulkan.h>
+#include "config.cpp"
 #include <VkBootstrap.h>
 // clang-format on
 
 namespace leis
 {
 constexpr u32 MAX_SWAPCHAIN_IMAGE = 8;
+constexpr u32 COMMAND_BUFFER_COUNT = 4;
+
+struct command_buffer
+{
+    device *State = nullptr;
+    VkCommandPool Pool = VK_NULL_HANDLE;
+    VkCommandBuffer Handle = VK_NULL_HANDLE;
+    u64 RetireValue = 0;
+};
+
+struct present_context
+{
+    VkSemaphore Acquired = VK_NULL_HANDLE;
+    VkSemaphore Rendered = VK_NULL_HANDLE;
+    VkFence Presented = VK_NULL_HANDLE;
+    bool PresentPending = false;
+};
 
 struct device
 {
@@ -23,7 +41,22 @@ struct device
     vkb::DispatchTable DispatchTable;
     VkQueue Queue = VK_NULL_HANDLE;
     u32 QueueFamily;
+    command_buffer CommandBuffers[COMMAND_BUFFER_COUNT];
+    u32 NextCommandBuffer = 0;
+    u32 ActiveCommandBuffer = 0;
+    VkSemaphore Retirement = VK_NULL_HANDLE;
+    u64 RetirementValue = 0;
+    format SwapchainFormat = format::FORMAT_UNDEFINED;
     vkb::Swapchain Swapchain;
+    bool SwapchainAcquired;
+    bool SwapchainRecreate;
+    bool SwapchainImageRendered;
+    std::vector<VkImage> SwapchainImages;
+    std::vector<VkImageView> SwapchainViews;
+    u32 ImageIndex = 0;
+    present_context PresentContexts[MAX_SWAPCHAIN_IMAGE];
+    u32 PresentContextCount = 0;
+    u32 NextPresentContext = 0;
 
     device() = default;
     device(device &device) = delete;
@@ -59,6 +92,29 @@ template<typename T>
 T LoadDeviceProc(vkb::Device Device, const char *Name)
 {
     return reinterpret_cast<T>(Device.fp_vkGetDeviceProcAddr(Device.device, Name));
+}
+
+VkFormat ToVk(format Format)
+{
+    switch(Format)
+    {
+        case(format::FORMAT_RGBA8_SRGB): return VK_FORMAT_R8G8B8A8_SRGB;
+        case(format::FORMAT_BGRA8_SRGB): return VK_FORMAT_B8G8R8A8_SRGB;
+        case(format::FORMAT_D32_FLOAT): return VK_FORMAT_D32_SFLOAT;
+        case(format::FORMAT_UNDEFINED): return VK_FORMAT_UNDEFINED;
+    }
+}
+
+format FromVk(VkFormat Format)
+{
+    switch(Format)
+    {
+        case(VK_FORMAT_R8G8B8A8_SRGB): return format::FORMAT_RGBA8_SRGB;
+        case(VK_FORMAT_B8G8R8A8_SRGB): return format::FORMAT_BGRA8_SRGB;
+        case(VK_FORMAT_D32_SFLOAT): return format::FORMAT_D32_FLOAT;
+        case(VK_FORMAT_UNDEFINED):
+        default: return format::FORMAT_UNDEFINED;
+    }
 }
 
 const char *ToString(VkResult Result)
@@ -234,13 +290,78 @@ pso *BuildGraphicsPipeline(device *Device, VkShaderModule VertexModule, VkShader
     return new pso{.State = Device, .Handle = Pipeline, .Layout = Layout, .BindPoint = VK_PIPELINE_BIND_POINT_GRAPHICS};
 }
 
+bool RecreateSwapchain(device *Device)
+{
+    WaitIdle(Device);
+    vkb::SwapchainBuilder SwapchainBuilder(Device->LogicalDevice);
+    SwapchainBuilder //
+        .set_old_swapchain(Device->Swapchain)
+        .set_desired_min_image_count(Device->PresentContextCount)
+        .set_desired_format({.format = ToVk(Device->SwapchainFormat), .colorSpace = VK_COLOR_SPACE_SRGB_NONLINEAR_KHR})
+        .set_image_usage_flags(VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT)
+        .set_desired_present_mode(VK_PRESENT_MODE_FIFO_KHR);
+    auto SwapchainRet = SwapchainBuilder.build();
+    if(!SwapchainRet.has_value())
+    {
+        fprintf(stderr, "leis: SwapcchainBuilder failed %s\n", SwapchainRet.error().message().c_str());
+        return false;
+    }
+
+    Device->Swapchain.destroy_image_views(Device->SwapchainViews);
+    vkb::destroy_swapchain(Device->Swapchain);
+
+    Device->Swapchain = SwapchainRet.value();
+    Device->SwapchainRecreate = true;
+    Device->SwapchainImages = Device->Swapchain.get_images().value();
+    Device->SwapchainViews = Device->Swapchain.get_image_views().value();
+    return true;
+}
+
+void TransitionImage(device *Device, VkCommandBuffer Cmd, VkImage Image, VkImageAspectFlags Aspect, VkImageLayout OldLayout, VkImageLayout NewLayout)
+{
+    const VkImageMemoryBarrier2 Barrier = {
+        .sType = VK_STRUCTURE_TYPE_IMAGE_MEMORY_BARRIER_2,
+        .srcStageMask = VK_PIPELINE_STAGE_2_ALL_COMMANDS_BIT,
+        .srcAccessMask = VK_ACCESS_2_MEMORY_WRITE_BIT,
+        .dstStageMask = VK_PIPELINE_STAGE_2_ALL_COMMANDS_BIT,
+        .dstAccessMask = VK_ACCESS_2_MEMORY_READ_BIT | VK_ACCESS_2_MEMORY_WRITE_BIT,
+        .oldLayout = OldLayout,
+        .newLayout = NewLayout,
+        .srcQueueFamilyIndex = VK_QUEUE_FAMILY_IGNORED,
+        .dstQueueFamilyIndex = VK_QUEUE_FAMILY_IGNORED,
+        .image = Image,
+        .subresourceRange = {.aspectMask = Aspect, .levelCount = 1, .layerCount = 1},
+    };
+
+    const VkDependencyInfo DependencyInfo = {
+        .sType = VK_STRUCTURE_TYPE_DEPENDENCY_INFO,
+        .imageMemoryBarrierCount = 1,
+        .pImageMemoryBarriers = &Barrier,
+    };
+    Device->DispatchTable.cmdPipelineBarrier2(Cmd, &DependencyInfo);
+}
+
 } // namespace
 
 device::~device()
 {
     if(LogicalDevice.device != VK_NULL_HANDLE)
     {
-        DispatchTable.deviceWaitIdle();
+        WaitIdle(this);
+        for(u32 Index = 0; Index < PresentContextCount; ++Index)
+        {
+            present_context &Ctx = PresentContexts[Index];
+            DispatchTable.destroySemaphore(Ctx.Acquired, nullptr);
+            DispatchTable.destroySemaphore(Ctx.Rendered, nullptr);
+            DispatchTable.destroyFence(Ctx.Presented, nullptr);
+        }
+        for(u32 Index = 0; Index < COMMAND_BUFFER_COUNT; ++Index)
+        {
+            command_buffer &Cmd = CommandBuffers[Index];
+            DispatchTable.destroyCommandPool(Cmd.Pool, nullptr);
+        }
+        DispatchTable.destroySemaphore(Retirement, nullptr);
+        Swapchain.destroy_image_views(SwapchainViews);
         vkb::destroy_swapchain(Swapchain);
         vkb::destroy_device(LogicalDevice);
     }
@@ -262,6 +383,8 @@ device *InitDevice(const device_desc *Desc)
         .set_engine_name("LeisEngine")
         .set_engine_version(0, 1)
         .enable_extension(VK_KHR_WIN32_SURFACE_EXTENSION_NAME)
+        .enable_extension(VK_KHR_GET_SURFACE_CAPABILITIES_2_EXTENSION_NAME)
+        .enable_extension(VK_KHR_SURFACE_MAINTENANCE_1_EXTENSION_NAME)
         .require_api_version(1, 3, 0);
     if(Desc->EnableValidation) InstanceBuilder.request_validation_layers().set_debug_callback(DebugCallback);
     auto InstanceRet = InstanceBuilder.build();
@@ -292,21 +415,11 @@ device *InitDevice(const device_desc *Desc)
         .set_minimum_version(1, 3)
         .prefer_gpu_device_type(vkb::PreferredDeviceType::discrete)
         .set_surface(Device->Surface)
-        .set_required_features_11({
-            .sType = VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_VULKAN_1_1_FEATURES,
-            .shaderDrawParameters = VK_TRUE,
-        })
-        .set_required_features_12({
-            .sType = VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_VULKAN_1_2_FEATURES,
-            .scalarBlockLayout = VK_TRUE,
-            .timelineSemaphore = VK_TRUE,
-            .bufferDeviceAddress = VK_TRUE,
-        })
-        .set_required_features_13({
-            .sType = VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_VULKAN_1_3_FEATURES,
-            .synchronization2 = VK_TRUE,
-            .dynamicRendering = VK_TRUE,
-        });
+        .add_required_extensions(sizeof(REQUIRED_DEVICE_EXTENSIONS) / sizeof(REQUIRED_DEVICE_EXTENSIONS[0]), REQUIRED_DEVICE_EXTENSIONS)
+        .add_required_extension_features(REQUIRED_SWAPCHAIN_MAINTENANCE_1)
+        .set_required_features_11(REQUIRED_FEATURES_11)
+        .set_required_features_12(REQUIRED_FEATURES_12)
+        .set_required_features_13(REQUIRED_FEATURES_13);
     auto PhysicalDeviceRet = PhysicalDeviceSelector.select();
     if(!PhysicalDeviceRet.has_value())
     {
@@ -325,7 +438,6 @@ device *InitDevice(const device_desc *Desc)
         }
         return AbortDeviceInit(Device);
     }
-
     Device->PhysicalDevice = PhysicalDeviceRet.value();
 
     vkb::DeviceBuilder DeviceBuilder(Device->PhysicalDevice);
@@ -335,7 +447,6 @@ device *InitDevice(const device_desc *Desc)
         fprintf(stderr, "leis: DeviceBuilder failed %s\n", DeviceRet.error().message().c_str());
         return AbortDeviceInit(Device);
     }
-
     Device->LogicalDevice = DeviceRet.value();
     Device->DispatchTable = Device->LogicalDevice.make_table();
 
@@ -348,25 +459,69 @@ device *InitDevice(const device_desc *Desc)
     Device->Queue = QueueRet->first;
     Device->QueueFamily = QueueRet->second;
 
-    vkb::SwapchainBuilder SwapchainBuilder(Device->LogicalDevice);
-    SwapchainBuilder //
-        .set_old_swapchain(Device->Swapchain)
-        .set_desired_min_image_count(Desc->DesiredSwapchainImageCount)
-        .set_desired_present_mode(VK_PRESENT_MODE_MAILBOX_KHR);
-    auto SwapchainRet = SwapchainBuilder.build();
-    if(!SwapchainRet.has_value())
+    Device->PresentContextCount = Desc->DesiredSwapchainImageCount;
+    Device->SwapchainFormat = Desc->DesiredSwapchainFormat;
+    if(!RecreateSwapchain(Device)) AbortDeviceInit(Device);
+    Device->SwapchainFormat = FromVk(Device->Swapchain.image_format);
+    Device->PresentContextCount = Device->Swapchain.image_count;
+
+    const VkSemaphoreTypeCreateInfo TimelineSemaphoreTypeInfo = {
+        .sType = VK_STRUCTURE_TYPE_SEMAPHORE_TYPE_CREATE_INFO,
+        .semaphoreType = VK_SEMAPHORE_TYPE_TIMELINE,
+    };
+    const VkSemaphoreCreateInfo TimelineSemaphoreInfo = {
+        .sType = VK_STRUCTURE_TYPE_SEMAPHORE_CREATE_INFO,
+        .pNext = &TimelineSemaphoreTypeInfo,
+    };
+    Device->DispatchTable.createSemaphore(&TimelineSemaphoreInfo, nullptr, &Device->Retirement);
+
+    for(u32 Index = 0; Index < COMMAND_BUFFER_COUNT; ++Index)
     {
-        fprintf(stderr, "leis: SwapcchainBuilder failed %s\n", SwapchainRet.error().message().c_str());
-        return AbortDeviceInit(Device);
+        command_buffer &Cmd = Device->CommandBuffers[Index];
+        const VkCommandPoolCreateInfo PoolInfo = {
+            .sType = VK_STRUCTURE_TYPE_COMMAND_POOL_CREATE_INFO,
+            .flags = VK_COMMAND_POOL_CREATE_TRANSIENT_BIT,
+            .queueFamilyIndex = Device->QueueFamily,
+        };
+        Device->DispatchTable.createCommandPool(&PoolInfo, nullptr, &Cmd.Pool);
+        const VkCommandBufferAllocateInfo AllocateInfo = {
+            .sType = VK_STRUCTURE_TYPE_COMMAND_BUFFER_ALLOCATE_INFO,
+            .commandPool = Cmd.Pool,
+            .level = VK_COMMAND_BUFFER_LEVEL_PRIMARY,
+            .commandBufferCount = 1,
+        };
+        Device->DispatchTable.allocateCommandBuffers(&AllocateInfo, &Cmd.Handle);
+        Cmd.State = Device;
     }
 
-    vkb::destroy_swapchain(Device->Swapchain);
-    Device->Swapchain = SwapchainRet.value();
+    for(u32 Index = 0; Index < Device->PresentContextCount; ++Index)
+    {
+        present_context &Ctx = Device->PresentContexts[Index];
+        const VkSemaphoreCreateInfo SemaphoreInfo = {.sType = VK_STRUCTURE_TYPE_SEMAPHORE_CREATE_INFO};
+        Device->DispatchTable.createSemaphore(&SemaphoreInfo, nullptr, &Ctx.Acquired);
+        Device->DispatchTable.createSemaphore(&SemaphoreInfo, nullptr, &Ctx.Rendered);
+        const VkFenceCreateInfo FenceInfo = {.sType = VK_STRUCTURE_TYPE_FENCE_CREATE_INFO};
+        Device->DispatchTable.createFence(&FenceInfo, nullptr, &Ctx.Presented);
+    }
 
     return Device;
 }
 
 void DestroyDevice(device *Device) { delete Device; }
+
+void WaitIdle(device *Device)
+{
+    Device->DispatchTable.deviceWaitIdle();
+    for(u32 Index = 0; Index < Device->PresentContextCount; ++Index)
+    {
+        present_context &Ctx = Device->PresentContexts[Index];
+        if(Ctx.PresentPending)
+        {
+            Device->DispatchTable.waitForFences(1, &Ctx.Presented, VK_TRUE, ~0ull);
+            Ctx.PresentPending = false;
+        }
+    }
+}
 
 pso *CreateGraphicsPSO(device *Device, const graphics_pso_desc *Desc)
 {
@@ -383,7 +538,12 @@ pso *CreateGraphicsPSO(device *Device, const graphics_pso_desc *Desc)
     return PSO;
 }
 
-pso *CreateComputePSO(device *Device, const compute_pso_desc *Desc) { return nullptr; }
+pso *CreateComputePSO(device *Device, const compute_pso_desc *Desc)
+{
+    (void)Device;
+    (void)Desc;
+    return nullptr;
+}
 
 void DestroyPSO(pso *PSO)
 {
@@ -391,6 +551,189 @@ void DestroyPSO(pso *PSO)
     PSO->State->DispatchTable.destroyPipeline(PSO->Handle, nullptr);
     PSO->State->DispatchTable.destroyPipelineLayout(PSO->Layout, nullptr);
     delete PSO;
+}
+
+command_buffer *BeginCommands(device *Device)
+{
+    command_buffer *Cmd = &Device->CommandBuffers[Device->NextCommandBuffer];
+    Device->NextCommandBuffer = (Device->NextCommandBuffer + 1) % COMMAND_BUFFER_COUNT;
+
+    const VkSemaphoreWaitInfo WaitInfo = {
+        .sType = VK_STRUCTURE_TYPE_SEMAPHORE_WAIT_INFO,
+        .semaphoreCount = 1,
+        .pSemaphores = &Device->Retirement,
+        .pValues = &Cmd->RetireValue,
+    };
+    Device->DispatchTable.waitSemaphores(&WaitInfo, ~0ull);
+    Device->DispatchTable.resetCommandPool(Cmd->Pool, 0);
+
+    const VkCommandBufferBeginInfo BeginInfo = {
+        .sType = VK_STRUCTURE_TYPE_COMMAND_BUFFER_BEGIN_INFO,
+        .flags = VK_COMMAND_BUFFER_USAGE_ONE_TIME_SUBMIT_BIT,
+    };
+    Device->DispatchTable.beginCommandBuffer(Cmd->Handle, &BeginInfo);
+    return Cmd;
+}
+
+void BeginRendering(command_buffer *Commands)
+{
+    device *Device = Commands->State;
+
+    VkImage Image = Device->SwapchainImages[Device->ImageIndex];
+    VkImageView View = Device->SwapchainViews[Device->ImageIndex];
+    TransitionImage(Device, Commands->Handle, Image, VK_IMAGE_ASPECT_COLOR_BIT, VK_IMAGE_LAYOUT_UNDEFINED, VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL);
+
+    const VkRenderingAttachmentInfo ColorAttachment = {
+        .sType = VK_STRUCTURE_TYPE_RENDERING_ATTACHMENT_INFO,
+        .imageView = View,
+        .imageLayout = VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL,
+        .loadOp = VK_ATTACHMENT_LOAD_OP_CLEAR,
+        .storeOp = VK_ATTACHMENT_STORE_OP_STORE,
+        .clearValue = {.color = {.float32 = {0.1f, 0.1f, 0.12f, 1.0f}}},
+    };
+
+    const VkExtent2D Extent = Device->Swapchain.extent;
+    const VkRenderingInfo RenderingInfo = {
+        .sType = VK_STRUCTURE_TYPE_RENDERING_INFO,
+        .renderArea = {.offset = {0, 0}, .extent = Extent},
+        .layerCount = 1,
+        .colorAttachmentCount = 1,
+        .pColorAttachments = &ColorAttachment,
+    };
+    Device->DispatchTable.cmdBeginRendering(Commands->Handle, &RenderingInfo);
+
+    const VkViewport Viewport = {.width = (f32)Extent.width, .height = (f32)Extent.height, .maxDepth = 1};
+    const VkRect2D Scissor = {.offset = {0, 0}, .extent = Extent};
+    Device->DispatchTable.cmdSetViewport(Commands->Handle, 0, 1, &Viewport);
+    Device->DispatchTable.cmdSetScissor(Commands->Handle, 0, 1, &Scissor);
+}
+
+void EndRendering(command_buffer *Commands)
+{
+    device *Device = Commands->State;
+    Device->DispatchTable.cmdEndRendering(Commands->Handle);
+}
+
+void BindPSO(command_buffer *Commands, const pso *PSO)
+{
+    device *Device = Commands->State;
+    Device->DispatchTable.cmdBindPipeline(Commands->Handle, PSO->BindPoint, PSO->Handle);
+}
+
+void Draw(command_buffer *Commands, u32 VertexCount, u32 InstanceCount, u32 FirstVertex, u32 FirstInstance)
+{
+    device *Device = Commands->State;
+    Device->DispatchTable.cmdDraw(Commands->Handle, VertexCount, InstanceCount, FirstVertex, FirstInstance);
+}
+
+bool Acquire(device *Device)
+{
+    vkb::Swapchain &Swapchain = Device->Swapchain;
+    present_context &Ctx = Device->PresentContexts[Device->NextPresentContext];
+
+    VkSurfaceCapabilitiesKHR Capabilities = {};
+    Device->InstanceDispatchTable.getPhysicalDeviceSurfaceCapabilitiesKHR(Device->PhysicalDevice.physical_device, Device->Surface, &Capabilities);
+    if(Capabilities.currentExtent.width == 0 || Capabilities.currentExtent.height == 0) return false;
+
+    const VkExtent2D Extent = Device->Swapchain.extent;
+    if(!Swapchain.swapchain || Device->SwapchainRecreate || Capabilities.currentExtent.width != Extent.width ||
+        Capabilities.currentExtent.height != Extent.height)
+    {
+        if(!RecreateSwapchain(Device)) return false;
+    }
+
+    if(Ctx.PresentPending)
+    {
+        Device->DispatchTable.waitForFences(1, &Ctx.Presented, VK_TRUE, ~0ull);
+        Ctx.PresentPending = false;
+    }
+    VkResult Ret = Device->DispatchTable.acquireNextImageKHR(Swapchain.swapchain, ~0ull, Ctx.Acquired, VK_NULL_HANDLE, &Device->ImageIndex);
+    if(Ret == VK_ERROR_OUT_OF_DATE_KHR)
+    {
+        Device->SwapchainRecreate = true;
+        return false;
+    }
+    if(Ret != VK_SUCCESS && Ret != VK_SUBOPTIMAL_KHR)
+    {
+        fprintf(stderr, "leis: acquireNextImageKHR %s\n", ToString(Ret));
+        return false;
+    }
+    if(Ret == VK_SUBOPTIMAL_KHR) Device->SwapchainRecreate = true;
+
+    Device->SwapchainAcquired = true;
+    Device->SwapchainImageRendered = false;
+    return true;
+}
+
+void SubmitAndPresent(command_buffer *Commands)
+{
+    device *Device = Commands->State;
+    vkb::Swapchain &Swapchain = Device->Swapchain;
+    present_context &Ctx = Device->PresentContexts[Device->NextPresentContext];
+
+    const VkImageLayout OldLayout = Device->SwapchainImageRendered ? VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL : VK_IMAGE_LAYOUT_UNDEFINED;
+    VkImage Image = Device->SwapchainImages[Device->ImageIndex];
+    TransitionImage(Device, Commands->Handle, Image, VK_IMAGE_ASPECT_COLOR_BIT, OldLayout, VK_IMAGE_LAYOUT_PRESENT_SRC_KHR);
+
+    Device->DispatchTable.endCommandBuffer(Commands->Handle);
+    Device->DispatchTable.resetFences(1, &Ctx.Presented);
+    Commands->RetireValue = ++Device->RetirementValue;
+
+    const VkCommandBufferSubmitInfo CmdInfo = {
+        .sType = VK_STRUCTURE_TYPE_COMMAND_BUFFER_SUBMIT_INFO,
+        .commandBuffer = Commands->Handle,
+    };
+    Device->ActiveCommandBuffer = 0;
+    const VkSemaphoreSubmitInfo WaitInfo = {
+        .sType = VK_STRUCTURE_TYPE_SEMAPHORE_SUBMIT_INFO,
+        .semaphore = Ctx.Acquired,
+        .stageMask = VK_PIPELINE_STAGE_2_ALL_COMMANDS_BIT,
+    };
+    const VkSemaphoreSubmitInfo SignalInfo[2] = {
+        {
+            .sType = VK_STRUCTURE_TYPE_SEMAPHORE_SUBMIT_INFO,
+            .semaphore = Ctx.Rendered,
+            .stageMask = VK_PIPELINE_STAGE_2_ALL_COMMANDS_BIT,
+        },
+        {
+            .sType = VK_STRUCTURE_TYPE_SEMAPHORE_SUBMIT_INFO,
+            .semaphore = Device->Retirement,
+            .value = Device->RetirementValue,
+            .stageMask = VK_PIPELINE_STAGE_2_ALL_COMMANDS_BIT,
+        },
+    };
+    const VkSubmitInfo2 SubmitInfo = {
+        .sType = VK_STRUCTURE_TYPE_SUBMIT_INFO_2,
+        .waitSemaphoreInfoCount = 1,
+        .pWaitSemaphoreInfos = &WaitInfo,
+        .commandBufferInfoCount = 1,
+        .pCommandBufferInfos = &CmdInfo,
+        .signalSemaphoreInfoCount = u32(sizeof(SignalInfo) / sizeof(SignalInfo[0])),
+        .pSignalSemaphoreInfos = SignalInfo,
+    };
+    Device->DispatchTable.queueSubmit2(Device->Queue, 1, &SubmitInfo, VK_NULL_HANDLE);
+
+    const VkSwapchainPresentFenceInfoKHR PresentFenceInfo = {
+        .sType = VK_STRUCTURE_TYPE_SWAPCHAIN_PRESENT_FENCE_INFO_KHR,
+        .swapchainCount = 1,
+        .pFences = &Ctx.Presented,
+    };
+    const VkPresentInfoKHR PresentInfo = {
+        .sType = VK_STRUCTURE_TYPE_PRESENT_INFO_KHR,
+        .pNext = &PresentFenceInfo,
+        .waitSemaphoreCount = 1,
+        .pWaitSemaphores = &Ctx.Rendered,
+        .swapchainCount = 1,
+        .pSwapchains = &Swapchain.swapchain,
+        .pImageIndices = &Device->ImageIndex,
+    };
+    const VkResult Ret = Device->DispatchTable.queuePresentKHR(Device->Queue, &PresentInfo);
+    Ctx.PresentPending = true;
+    Device->SwapchainAcquired = false;
+    Device->SwapchainImageRendered = true;
+    Device->NextPresentContext = (Device->NextPresentContext + 1) % Device->PresentContextCount;
+
+    if(Ret == VK_ERROR_OUT_OF_DATE_KHR || Ret == VK_SUBOPTIMAL_KHR) Device->SwapchainRecreate = true;
 }
 
 } // namespace leis
