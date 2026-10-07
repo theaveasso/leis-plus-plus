@@ -7,6 +7,7 @@ set(CMAKE_CXX_EXTENSIONS OFF)
 
 list(APPEND CMAKE_MODULE_PATH "${CMAKE_CURRENT_SOURCE_DIR}/cmake")
 include(LeisShaders)
+include(LeisCompiler)
 
 option(LEIS_BUILD_EXAMPLES "Build LEIS examples" ON)
 
@@ -27,6 +28,7 @@ target_include_directories(
     PUBLIC ${CMAKE_CURRENT_SOURCE_DIR}/include
 )
 target_link_libraries(leis_window PRIVATE glfw)
+leis_target_options(leis_window)
 
 add_library(
     leis
@@ -38,6 +40,7 @@ add_library(
 add_library(leis::leis ALIAS leis)
 target_include_directories(leis PUBLIC ${CMAKE_CURRENT_SOURCE_DIR}/include)
 target_link_libraries(leis PRIVATE vk-bootstrap::vk-bootstrap)
+leis_target_options(leis)
 
 if(LEIS_BUILD_EXAMPLES)
     add_subdirectory(examples)
