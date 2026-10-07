@@ -1,0 +1,11 @@
+[
+  {
+    "label": "debug-build",
+    "command": "powershell",
+    "args": ["-NoProfile", "-ExecutionPolicy", "Bypass", "-File", "build.ps1", "-Preset", "debug"],
+    "cwd": "$ZED_WORKTREE_ROOT",
+    "reveal": "always",
+    "hide": "on_success",
+    "allow_concurrent_runs": false
+  }
+]
