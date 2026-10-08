@@ -1,5 +1,6 @@
 #include "leis/leis.h"
 
+#include <VkBootstrapDispatch.h>
 #include <cassert>
 #include <cstdio>
 #include <vector>
@@ -55,6 +56,7 @@ struct sampler_descriptor_heap
     VkDescriptorPool Pool = VK_NULL_HANDLE;
     VkDescriptorSet Set = VK_NULL_HANDLE;
     u32 Capacity = 0;
+    VkSampler Samplers[MAX_SAMPLER_DESCRIPTORS] = {};
 };
 
 struct depth_target
@@ -167,6 +169,33 @@ VkImageUsageFlags ToVk(texture_usage Usage)
     if(HasFlag(Usage, texture_usage::TEXTURE_USAGE_COLOR_TARGET)) Flags |= VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT;
     if(HasFlag(Usage, texture_usage::TEXTURE_USAGE_DEPTH_TARGET)) Flags |= VK_IMAGE_USAGE_DEPTH_STENCIL_ATTACHMENT_BIT;
     return Flags;
+}
+
+VkFilter ToVk(filter Filter)
+{
+    switch(Filter)
+    {
+        case filter::FILTER_NEAREST: return VK_FILTER_NEAREST;
+        case filter::FILTER_LINEAR: return VK_FILTER_LINEAR;
+    }
+}
+
+VkSamplerMipmapMode ToVkMipmapMode(filter Filter)
+{
+    switch(Filter)
+    {
+        case filter::FILTER_NEAREST: return VK_SAMPLER_MIPMAP_MODE_NEAREST;
+        case filter::FILTER_LINEAR: return VK_SAMPLER_MIPMAP_MODE_LINEAR;
+    }
+}
+
+VkSamplerAddressMode ToVk(address_mode AddressMode)
+{
+    switch(AddressMode)
+    {
+        case address_mode::ADDRESS_MODE_REPEAT: return VK_SAMPLER_ADDRESS_MODE_REPEAT;
+        case address_mode::ADDRESS_MODE_CLAMP_TO_EDGE: return VK_SAMPLER_ADDRESS_MODE_CLAMP_TO_EDGE;
+    }
 }
 
 format FromVk(VkFormat Format)
@@ -1079,7 +1108,20 @@ void DestroyTextureDescriptorHeap(texture_descriptor_heap *Heap)
     delete Heap;
 }
 
-void WriteTextureDescriptor(texture_descriptor_heap *Heap, u32 Index, const texture *Texture);
+void WriteTextureDescriptor(texture_descriptor_heap *Heap, u32 Index, const texture *Texture)
+{
+    assert(Index < Heap->Capacity);
+    const VkDescriptorImageInfo ImageInfo = {.imageView = Texture->View, .imageLayout = VK_IMAGE_LAYOUT_GENERAL};
+    const VkWriteDescriptorSet Write = {
+        .sType = VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET,
+        .dstSet = Heap->Set,
+        .dstArrayElement = Index,
+        .descriptorCount = 1,
+        .descriptorType = VK_DESCRIPTOR_TYPE_SAMPLED_IMAGE,
+        .pImageInfo = &ImageInfo,
+    };
+    Heap->State->DispatchTable.updateDescriptorSets(1, &Write, 0, nullptr);
+}
 
 sampler_descriptor_heap *CreateSamplerDescriptorHeap(device *Device, u32 Capacity)
 {
@@ -1100,7 +1142,36 @@ void DestroySamplerDescriptorHeap(sampler_descriptor_heap *Heap)
     delete Heap;
 }
 
-void WriteSamplerDescriptor(sampler_descriptor_heap *Heap, u32 Index, const sampler_desc *Desc);
+void WriteSamplerDescriptor(sampler_descriptor_heap *Heap, u32 Index, const sampler_desc *Desc)
+{
+    assert(Index < Heap->Capacity);
+    Heap->State->DispatchTable.destroySampler(Heap->Samplers[Index], nullptr);
+    const VkSamplerCreateInfo SamplerInfo = {
+        .sType = VK_STRUCTURE_TYPE_SAMPLER_CREATE_INFO,
+        .magFilter = ToVk(Desc->MagFilter),
+        .minFilter = ToVk(Desc->MinFilter),
+        .mipmapMode = ToVkMipmapMode(Desc->MagFilter),
+        .addressModeU = ToVk(Desc->AddressU),
+        .addressModeV = ToVk(Desc->AddressV),
+        .addressModeW = ToVk(Desc->AddressW),
+        .maxLod = VK_LOD_CLAMP_NONE,
+    };
+    if(const VkResult Ret = Heap->State->DispatchTable.createSampler(&SamplerInfo, nullptr, &Heap->Samplers[Index]); Ret != VK_SUCCESS)
+    {
+        fprintf(stderr, "leis: WriteSamplerDescriptor createSampler failed %s\n", ToString(Ret));
+        return;
+    }
+    const VkDescriptorImageInfo ImageInfo = {.sampler = Heap->Samplers[Index]};
+    const VkWriteDescriptorSet Write = {
+        .sType = VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET,
+        .dstSet = Heap->Set,
+        .dstArrayElement = Index,
+        .descriptorCount = 1,
+        .descriptorType = VK_DESCRIPTOR_TYPE_SAMPLER,
+        .pImageInfo = &ImageInfo,
+    };
+    Heap->State->DispatchTable.updateDescriptorSets(1, &Write, 0, nullptr);
+}
 
 command_buffer *BeginCommands(device *Device)
 {
@@ -1228,6 +1299,20 @@ void Barrier(command_buffer *Commands)
         .pMemoryBarriers = &Barrier,
     };
     Commands->State->DispatchTable.cmdPipelineBarrier2(Commands->Handle, &DependencyInfo);
+}
+
+void SetTextureDescriptorHeap(command_buffer *Commands, texture_descriptor_heap *Heap)
+{
+    vkb::DispatchTable &fn = Commands->State->DispatchTable;
+    fn.cmdBindDescriptorSets(Commands->Handle, VK_PIPELINE_BIND_POINT_GRAPHICS, Commands->State->PipelineLayout, 0, 1, &Heap->Set, 0, nullptr);
+    fn.cmdBindDescriptorSets(Commands->Handle, VK_PIPELINE_BIND_POINT_COMPUTE, Commands->State->PipelineLayout, 0, 1, &Heap->Set, 0, nullptr);
+}
+
+void SetSamplerDescriptorHeap(command_buffer *Commands, sampler_descriptor_heap *Heap)
+{
+    vkb::DispatchTable &fn = Commands->State->DispatchTable;
+    fn.cmdBindDescriptorSets(Commands->Handle, VK_PIPELINE_BIND_POINT_GRAPHICS, Commands->State->PipelineLayout, 1, 1, &Heap->Set, 0, nullptr);
+    fn.cmdBindDescriptorSets(Commands->Handle, VK_PIPELINE_BIND_POINT_COMPUTE, Commands->State->PipelineLayout, 1, 1, &Heap->Set, 0, nullptr);
 }
 
 bool Acquire(device *Device)

@@ -53,8 +53,8 @@ constexpr bool HasFlag(T Value, T Flag)
 
 enum class filter : u8
 {
-    FILTER_LINEAR,
     FILTER_NEAREST,
+    FILTER_LINEAR,
 };
 
 enum class address_mode : u8
