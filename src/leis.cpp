@@ -3,6 +3,7 @@
 #include <cassert>
 #include <cstdio>
 #include <vector>
+#include <vulkan/vulkan_core.h>
 
 // clang-format off
 #define VK_USE_PLATFORM_WIN32_KHR
@@ -88,6 +89,8 @@ struct device
     present_context PresentContexts[MAX_SWAPCHAIN_IMAGE];
     u32 PresentContextCount = 0;
     u32 NextPresentContext = 0;
+    VkDescriptorSetLayout TextureDescriptorSetLayout = VK_NULL_HANDLE;
+    VkDescriptorSetLayout SamplerDescriptorSetLayout = VK_NULL_HANDLE;
     VkPipelineLayout PipelineLayout = VK_NULL_HANDLE;
 
     device() = default;
@@ -587,6 +590,36 @@ bool CreateBackingBuffer(device *Device, VkDeviceSize Size, VkBufferUsageFlags U
     return true;
 }
 
+VkDescriptorSetLayout CreateBindlessSetLayout(device *Device, VkDescriptorType Type, u32 Count)
+{
+    const VkDescriptorBindingFlags Flags = VK_DESCRIPTOR_BINDING_UPDATE_AFTER_BIND_BIT | VK_DESCRIPTOR_BINDING_PARTIALLY_BOUND_BIT;
+    const VkDescriptorSetLayoutBinding Binding = {
+        .binding = 0,
+        .descriptorType = Type,
+        .descriptorCount = Count,
+        .stageFlags = VK_SHADER_STAGE_ALL,
+    };
+    const VkDescriptorSetLayoutBindingFlagsCreateInfo BindingInfo = {
+        .sType = VK_STRUCTURE_TYPE_DESCRIPTOR_SET_LAYOUT_BINDING_FLAGS_CREATE_INFO,
+        .bindingCount = 1,
+        .pBindingFlags = &Flags,
+    };
+    const VkDescriptorSetLayoutCreateInfo SetInfo = {
+        .sType = VK_STRUCTURE_TYPE_DESCRIPTOR_SET_LAYOUT_CREATE_INFO,
+        .pNext = &BindingInfo,
+        .flags = VK_DESCRIPTOR_SET_LAYOUT_CREATE_UPDATE_AFTER_BIND_POOL_BIT,
+        .bindingCount = 1,
+        .pBindings = &Binding,
+    };
+    VkDescriptorSetLayout SetLayout = VK_NULL_HANDLE;
+    if(const VkResult Ret = Device->DispatchTable.createDescriptorSetLayout(&SetInfo, nullptr, &SetLayout); Ret != VK_SUCCESS)
+    {
+        fprintf(stderr, "leis: CreateBindlessSetLayout createDescriptorSetLayout failed %s\n", ToString(Ret));
+        return VK_NULL_HANDLE;
+    }
+    return SetLayout;
+}
+
 void SubmitCommands(command_buffer *Commands, VkSemaphore Wait, VkSemaphore Signal)
 {
     device *Device = Commands->State;
@@ -643,6 +676,8 @@ device::~device()
     {
         WaitIdle(this);
         DispatchTable.destroyPipelineLayout(PipelineLayout, nullptr);
+        DispatchTable.destroyDescriptorSetLayout(TextureDescriptorSetLayout, nullptr);
+        DispatchTable.destroyDescriptorSetLayout(SamplerDescriptorSetLayout, nullptr);
         for(u32 Index = 0; Index < PresentContextCount; ++Index)
         {
             present_context &Ctx = PresentContexts[Index];
@@ -825,9 +860,16 @@ device *InitDevice(const device_desc *Desc)
         Device->DispatchTable.createFence(&FenceInfo, nullptr, &Ctx.Presented);
     }
 
+    Device->TextureDescriptorSetLayout = CreateBindlessSetLayout(Device, VK_DESCRIPTOR_TYPE_SAMPLED_IMAGE, MAX_TEXTURE_DESCRIPTORS);
+    Device->SamplerDescriptorSetLayout = CreateBindlessSetLayout(Device, VK_DESCRIPTOR_TYPE_SAMPLER, MAX_SAMPLER_DESCRIPTORS);
+    if(Device->TextureDescriptorSetLayout == VK_NULL_HANDLE || Device->SamplerDescriptorSetLayout == VK_NULL_HANDLE) return AbortDeviceInit(Device);
+
     const VkPushConstantRange RootRange = {.stageFlags = VK_SHADER_STAGE_ALL, .offset = 0, .size = MAX_ROOT_SIZE};
+    const VkDescriptorSetLayout SetLayouts[2] = {Device->TextureDescriptorSetLayout, Device->SamplerDescriptorSetLayout};
     const VkPipelineLayoutCreateInfo LayoutInfo = {
         .sType = VK_STRUCTURE_TYPE_PIPELINE_LAYOUT_CREATE_INFO,
+        .setLayoutCount = sizeof(SetLayouts) / sizeof(SetLayouts[0]),
+        .pSetLayouts = SetLayouts,
         .pushConstantRangeCount = 1,
         .pPushConstantRanges = &RootRange,
     };
