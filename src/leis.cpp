@@ -28,6 +28,14 @@ struct present_context
     bool PresentPending = false;
 };
 
+struct depth_target
+{
+    VkImage Image = VK_NULL_HANDLE;
+    VkImageView View = VK_NULL_HANDLE;
+    VkDeviceMemory Memory = VK_NULL_HANDLE;
+    format Format = format::FORMAT_D32_FLOAT;
+};
+
 struct device
 {
     vkb::Instance Instance;
@@ -51,6 +59,7 @@ struct device
     bool SwapchainImageRendered;
     std::vector<VkImage> SwapchainImages;
     std::vector<VkImageView> SwapchainViews;
+    depth_target Depth;
     u32 ImageIndex = 0;
     present_context PresentContexts[MAX_SWAPCHAIN_IMAGE];
     u32 PresentContextCount = 0;
@@ -190,7 +199,7 @@ u32 FindMemoryType(device *Device, u32 TypeBits, VkMemoryPropertyFlags Required,
     return ~0u;
 }
 
-pso *BuildGraphicsPipeline(device *Device, VkShaderModule VertexModule, VkShaderModule FragmentModule)
+pso *BuildGraphicsPipeline(device *Device, const graphics_pso_desc *Desc, VkShaderModule VertexModule, VkShaderModule FragmentModule)
 {
     const VkPipelineShaderStageCreateInfo ShaderStagesInfo[2] = {
         {
@@ -237,7 +246,9 @@ pso *BuildGraphicsPipeline(device *Device, VkShaderModule VertexModule, VkShader
 
     const VkPipelineDepthStencilStateCreateInfo DepthStencilInfo = {
         .sType = VK_STRUCTURE_TYPE_PIPELINE_DEPTH_STENCIL_STATE_CREATE_INFO,
-        .depthCompareOp = VK_COMPARE_OP_ALWAYS,
+        .depthTestEnable = Desc->EnableDepthTest ? VK_TRUE : VK_FALSE,
+        .depthWriteEnable = Desc->EnableDepthTest ? VK_TRUE : VK_FALSE,
+        .depthCompareOp = Desc->EnableDepthTest ? VK_COMPARE_OP_LESS : VK_COMPARE_OP_NEVER,
     };
 
     const VkPipelineMultisampleStateCreateInfo MultisamplingInfo = {
@@ -271,6 +282,7 @@ pso *BuildGraphicsPipeline(device *Device, VkShaderModule VertexModule, VkShader
         .sType = VK_STRUCTURE_TYPE_PIPELINE_RENDERING_CREATE_INFO,
         .colorAttachmentCount = 1,
         .pColorAttachmentFormats = &Device->Swapchain.image_format,
+        .depthAttachmentFormat = ToVk(Device->Depth.Format),
     };
 
     const VkPipelineLayoutCreateInfo PipelineLayoutInfo = {
@@ -305,6 +317,80 @@ pso *BuildGraphicsPipeline(device *Device, VkShaderModule VertexModule, VkShader
     }
 
     return new pso{.State = Device, .Handle = Pipeline, .BindPoint = VK_PIPELINE_BIND_POINT_GRAPHICS};
+} // namespace
+
+void DestroyDepthTarget(device *Device)
+{
+    depth_target &Depth = Device->Depth;
+    Device->DispatchTable.destroyImageView(Depth.View, nullptr);
+    Device->DispatchTable.destroyImage(Depth.Image, nullptr);
+    Device->DispatchTable.freeMemory(Depth.Memory, nullptr);
+    Depth.Image = VK_NULL_HANDLE;
+    Depth.View = VK_NULL_HANDLE;
+    Depth.Memory = VK_NULL_HANDLE;
+}
+
+bool CreateDepthTarget(device *Device)
+{
+    DestroyDepthTarget(Device);
+    depth_target &Depth = Device->Depth;
+    const VkExtent2D Extent = Device->Swapchain.extent;
+
+    const VkImageCreateInfo ImageInfo = {
+        .sType = VK_STRUCTURE_TYPE_IMAGE_CREATE_INFO,
+        .imageType = VK_IMAGE_TYPE_2D,
+        .format = ToVk(Depth.Format),
+        .extent = {.width = Extent.width, .height = Extent.height, .depth = 1},
+        .mipLevels = 1,
+        .arrayLayers = 1,
+        .samples = VK_SAMPLE_COUNT_1_BIT,
+        .tiling = VK_IMAGE_TILING_OPTIMAL,
+        .usage = VK_IMAGE_USAGE_DEPTH_STENCIL_ATTACHMENT_BIT,
+        .initialLayout = VK_IMAGE_LAYOUT_UNDEFINED,
+    };
+    if(const VkResult Ret = Device->DispatchTable.createImage(&ImageInfo, nullptr, &Depth.Image); Ret != VK_SUCCESS)
+    {
+        fprintf(stderr, "leis: CreateDepthTarget createImage failed %s\n", ToString(Ret));
+        return false;
+    }
+    VkMemoryRequirements Requirements = {};
+    Device->DispatchTable.getImageMemoryRequirements(Depth.Image, &Requirements);
+
+    const u32 MemoryType = FindMemoryType(Device, Requirements.memoryTypeBits, GPU_VISIBLE_ONLY, 0);
+    if(MemoryType == ~0u)
+    {
+        fprintf(stderr, "leis: CreateDepthTarget FindMemoryType failed\n");
+        return false;
+    }
+    const VkMemoryAllocateInfo AllocateInfo = {
+        .sType = VK_STRUCTURE_TYPE_MEMORY_ALLOCATE_INFO,
+        .allocationSize = Requirements.size,
+        .memoryTypeIndex = MemoryType,
+    };
+    if(const VkResult Ret = Device->DispatchTable.allocateMemory(&AllocateInfo, nullptr, &Depth.Memory); Ret != VK_SUCCESS)
+    {
+        fprintf(stderr, "leis: CreateDepthTarget allocateMemory failed %s\n", ToString(Ret));
+        return false;
+    }
+    if(const VkResult Ret = Device->DispatchTable.bindImageMemory(Depth.Image, Depth.Memory, 0); Ret != VK_SUCCESS)
+    {
+        fprintf(stderr, "leis: CreateDepthTarget bindImageMemory failed %s\n", ToString(Ret));
+        return false;
+    }
+
+    const VkImageViewCreateInfo ViewInfo = {
+        .sType = VK_STRUCTURE_TYPE_IMAGE_VIEW_CREATE_INFO,
+        .image = Depth.Image,
+        .viewType = VK_IMAGE_VIEW_TYPE_2D,
+        .format = ImageInfo.format,
+        .subresourceRange = {.aspectMask = VK_IMAGE_ASPECT_DEPTH_BIT, .levelCount = 1, .layerCount = 1},
+    };
+    if(const VkResult Ret = Device->DispatchTable.createImageView(&ViewInfo, nullptr, &Depth.View); Ret != VK_SUCCESS)
+    {
+        fprintf(stderr, "leis: CreateDepthTarget createImageView failed %s\n", ToString(Ret));
+        return false;
+    }
+    return true;
 }
 
 bool RecreateSwapchain(device *Device)
@@ -324,6 +410,7 @@ bool RecreateSwapchain(device *Device)
         return false;
     }
 
+    DestroyDepthTarget(Device);
     Device->Swapchain.destroy_image_views(Device->SwapchainViews);
     vkb::destroy_swapchain(Device->Swapchain);
 
@@ -331,6 +418,7 @@ bool RecreateSwapchain(device *Device)
     Device->SwapchainRecreate = false;
     Device->SwapchainImages = Device->Swapchain.get_images().value();
     Device->SwapchainViews = Device->Swapchain.get_image_views().value();
+    if(!CreateDepthTarget(Device)) return false;
     return true;
 }
 
@@ -429,6 +517,7 @@ device::~device()
             DispatchTable.destroyCommandPool(Cmd.Pool, nullptr);
         }
         DispatchTable.destroySemaphore(Retirement, nullptr);
+        DestroyDepthTarget(this);
         Swapchain.destroy_image_views(SwapchainViews);
         vkb::destroy_swapchain(Swapchain);
         vkb::destroy_device(LogicalDevice);
@@ -637,7 +726,7 @@ pso *CreateGraphicsPSO(device *Device, const graphics_pso_desc *Desc)
 
     pso *PSO = nullptr;
     if(VertexModule != VK_NULL_HANDLE && FragmentModule != VK_NULL_HANDLE)
-        PSO = BuildGraphicsPipeline(Device, VertexModule, FragmentModule);
+        PSO = BuildGraphicsPipeline(Device, Desc, VertexModule, FragmentModule);
     else
         fprintf(stderr, "leis: CreateGraphicsPSO: CreateShaderModule failed (v:%s, f:%s)\n", VertexModule ? "ok" : "FAILED", FragmentModule ? "ok" : "FAILED");
     Device->DispatchTable.destroyShaderModule(VertexModule, nullptr);
@@ -722,6 +811,17 @@ void BeginRendering(command_buffer *Commands)
         .clearValue = {.color = {.float32 = {0.1f, 0.1f, 0.12f, 1.0f}}},
     };
 
+    depth_target &Depth = Device->Depth;
+    TransitionImage(Device, Commands->Handle, Depth.Image, VK_IMAGE_ASPECT_DEPTH_BIT, VK_IMAGE_LAYOUT_UNDEFINED, VK_IMAGE_LAYOUT_DEPTH_ATTACHMENT_OPTIMAL);
+    const VkRenderingAttachmentInfo DepthAttachment = {
+        .sType = VK_STRUCTURE_TYPE_RENDERING_ATTACHMENT_INFO,
+        .imageView = Depth.View,
+        .imageLayout = VK_IMAGE_LAYOUT_DEPTH_ATTACHMENT_OPTIMAL,
+        .loadOp = VK_ATTACHMENT_LOAD_OP_CLEAR,
+        .storeOp = VK_ATTACHMENT_STORE_OP_STORE,
+        .clearValue = {.depthStencil = {.depth = 1.0f, .stencil = 0}},
+    };
+
     const VkExtent2D Extent = Device->Swapchain.extent;
     const VkRenderingInfo RenderingInfo = {
         .sType = VK_STRUCTURE_TYPE_RENDERING_INFO,
@@ -729,6 +829,7 @@ void BeginRendering(command_buffer *Commands)
         .layerCount = 1,
         .colorAttachmentCount = 1,
         .pColorAttachments = &ColorAttachment,
+        .pDepthAttachment = &DepthAttachment,
     };
     Device->DispatchTable.cmdBeginRendering(Commands->Handle, &RenderingInfo);
     Device->SwapchainImageRendered = true;

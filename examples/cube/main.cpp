@@ -78,7 +78,11 @@ int main()
         return EXIT_FAILURE;
     }
 
-    leis::graphics_pso_desc PipelineDesc = {.VertexSpv = ReadFile("cube.vert.spv"), .FragmentSpv = ReadFile("cube.frag.spv")};
+    leis::graphics_pso_desc PipelineDesc = {
+        .VertexSpv = ReadFile("cube.vert.spv"),
+        .FragmentSpv = ReadFile("cube.frag.spv"),
+        .EnableDepthTest = true,
+    };
     leis::pso *Pipeline = leis::CreateGraphicsPSO(Device, &PipelineDesc);
     if(!Pipeline)
     {
@@ -94,7 +98,8 @@ int main()
     leis::gpu_cpu_range<u32> Indices = leis::Allocate<u32>(&Heap, &Offset, 36);
     memcpy(Indices.Cpu, CUBE_INDICES, sizeof(CUBE_INDICES));
 
-    cube_root DrawArgs = {.MVP = glm::mat4x4(1.0f), .VerticesPtr = Vertices.Gpu, .IndicesPtr = Indices.Gpu};
+    cube_root NearCube = {.MVP = glm::mat4x4(1.0f), .VerticesPtr = Vertices.Gpu, .IndicesPtr = Indices.Gpu};
+    cube_root FarCube = {.MVP = glm::mat4x4(1.0f), .VerticesPtr = Vertices.Gpu, .IndicesPtr = Indices.Gpu};
 
     float3 Axis = {0, 1, 0};
 
@@ -105,18 +110,21 @@ int main()
         f32 Aspect = (f32)Width / Height;
 
         const f64 Time = leis::GetTime();
-        mat4 Model = glm::rotate(mat4(1.0f), (f32)Time, Axis);
+        mat4 NearModel = glm::rotate(mat4(1.0f), (f32)Time, -Axis);
+        mat4 FarModel = glm::translate(mat4(1.0f), float3(0.0f, -0.5f, -2.0f)) * glm::rotate(mat4(1.0f), (f32)Time, Axis);
         mat4 View = glm::lookAt(float3(0, 0, 5), float3(0, 0, 0), float3(0, 1, 0));
         mat4 Proj = glm::perspective(glm::radians(60.0f), Aspect, 0.1f, 100.0f);
         Proj[1][1] *= 1.0f;
 
-        DrawArgs.MVP = Proj * View * Model;
+        NearCube.MVP = Proj * View * NearModel;
+        FarCube.MVP = Proj * View * FarModel;
 
         if(!leis::Acquire(Device)) continue;
         leis::command_buffer *Commands = leis::BeginCommands(Device);
         leis::BeginRendering(Commands);
         leis::BindPSO(Commands, Pipeline);
-        leis::Draw(Commands, DrawArgs, 36);
+        leis::Draw(Commands, NearCube, 36);
+        leis::Draw(Commands, FarCube, 36);
         leis::EndRendering(Commands);
         leis::SubmitAndPresent(Commands);
         leis::PumpEvents();

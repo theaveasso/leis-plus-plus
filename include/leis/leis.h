@@ -41,6 +41,7 @@ struct graphics_pso_desc
 {
     std::vector<u32> VertexSpv;
     std::vector<u32> FragmentSpv;
+    bool EnableDepthTest = true;
 };
 
 struct compute_pso_desc
