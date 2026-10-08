@@ -28,6 +28,30 @@ struct present_context
     bool PresentPending = false;
 };
 
+struct texture
+{
+    device *State = nullptr;
+    u32 Width = 0;
+    u32 Height = 0;
+    format Format = format::FORMAT_UNDEFINED;
+    u32 MipLevels = 1;
+    VkImage Image = VK_NULL_HANDLE;
+    VkImageView View = VK_NULL_HANDLE;
+    VkDeviceMemory Memory = VK_NULL_HANDLE;
+};
+
+struct texture_descriptor_heap
+{
+    device *State = nullptr;
+    VkDescriptorPool Pool = VK_NULL_HANDLE;
+    VkDescriptorSet Set;
+    u32 Capacity;
+};
+
+struct sampler_descriptor_heap
+{
+};
+
 struct depth_target
 {
     VkImage Image = VK_NULL_HANDLE;
@@ -119,18 +143,32 @@ VkFormat ToVk(format Format)
 {
     switch(Format)
     {
+        case(format::FORMAT_RGBA8_UNORM): return VK_FORMAT_R8G8B8A8_UNORM;
         case(format::FORMAT_RGBA8_SRGB): return VK_FORMAT_R8G8B8A8_SRGB;
         case(format::FORMAT_BGRA8_SRGB): return VK_FORMAT_B8G8R8A8_SRGB;
+        case(format::FORMAT_BGRA8_UNORM): return VK_FORMAT_B8G8R8A8_UNORM;
         case(format::FORMAT_D32_FLOAT): return VK_FORMAT_D32_SFLOAT;
         case(format::FORMAT_UNDEFINED): return VK_FORMAT_UNDEFINED;
     }
+}
+
+VkImageUsageFlags ToVk(texture_usage Usage)
+{
+    VkImageUsageFlags Flags = 0;
+    if(HasFlag(Usage, texture_usage::TEXTURE_USAGE_SAMPLED)) Flags |= VK_IMAGE_USAGE_SAMPLED_BIT;
+    if(HasFlag(Usage, texture_usage::TEXTURE_USAGE_TRANSFER_DST)) Flags |= VK_IMAGE_USAGE_TRANSFER_DST_BIT;
+    if(HasFlag(Usage, texture_usage::TEXTURE_USAGE_COLOR_TARGET)) Flags |= VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT;
+    if(HasFlag(Usage, texture_usage::TEXTURE_USAGE_DEPTH_TARGET)) Flags |= VK_IMAGE_USAGE_DEPTH_STENCIL_ATTACHMENT_BIT;
+    return Flags;
 }
 
 format FromVk(VkFormat Format)
 {
     switch(Format)
     {
+        case(VK_FORMAT_R8G8B8A8_UNORM): return format::FORMAT_RGBA8_UNORM;
         case(VK_FORMAT_R8G8B8A8_SRGB): return format::FORMAT_RGBA8_SRGB;
+        case(VK_FORMAT_B8G8R8A8_UNORM): return format::FORMAT_BGRA8_UNORM;
         case(VK_FORMAT_B8G8R8A8_SRGB): return format::FORMAT_BGRA8_SRGB;
         case(VK_FORMAT_D32_SFLOAT): return format::FORMAT_D32_FLOAT;
         case(VK_FORMAT_UNDEFINED):
@@ -308,12 +346,6 @@ pso *BuildGraphicsPipeline(device *Device, const graphics_pso_desc *Desc, VkShad
         .depthAttachmentFormat = ToVk(Device->Depth.Format),
     };
 
-    const VkPipelineLayoutCreateInfo PipelineLayoutInfo = {
-        .sType = VK_STRUCTURE_TYPE_PIPELINE_LAYOUT_CREATE_INFO,
-        .setLayoutCount = 0,
-        .pushConstantRangeCount = 0,
-    };
-
     const VkGraphicsPipelineCreateInfo PipelineInfo = {
         .sType = VK_STRUCTURE_TYPE_GRAPHICS_PIPELINE_CREATE_INFO,
         .pNext = &PipelineRenderingInfo,
@@ -338,9 +370,45 @@ pso *BuildGraphicsPipeline(device *Device, const graphics_pso_desc *Desc, VkShad
         fprintf(stderr, "leis: createGraphicsPipelines failed %s\n", ToString(Ret));
         return nullptr;
     }
-
     return new pso{.State = Device, .Handle = Pipeline, .BindPoint = VK_PIPELINE_BIND_POINT_GRAPHICS};
-} // namespace
+}
+
+bool AllocateAndBindImage(device *Device, VkImage Image, VkMemoryPropertyFlags Required, VkDeviceMemory *OutMemory)
+{
+    VkMemoryRequirements Requirements = {};
+    Device->DispatchTable.getImageMemoryRequirements(Image, &Requirements);
+    const u32 MemoryType = FindMemoryType(Device, Requirements.memoryTypeBits, Required, 0);
+    if(MemoryType == ~0u)
+    {
+        fprintf(stderr, "leis: AllocateAndBindImage FindMemoryType failed\n");
+        return false;
+    }
+    const VkMemoryAllocateInfo AllocateInfo = {
+        .sType = VK_STRUCTURE_TYPE_MEMORY_ALLOCATE_INFO,
+        .allocationSize = Requirements.size,
+        .memoryTypeIndex = MemoryType,
+    };
+    if(const VkResult Ret = Device->DispatchTable.allocateMemory(&AllocateInfo, nullptr, OutMemory); Ret != VK_SUCCESS)
+    {
+        fprintf(stderr, "leis: AllocateAndBindImage allocateMemory failed %s\n", ToString(Ret));
+        return false;
+    }
+    if(const VkResult Ret = Device->DispatchTable.bindImageMemory(Image, *OutMemory, 0); Ret != VK_SUCCESS)
+    {
+        fprintf(stderr, "leis: AllocateAndBindImage bindImageMemory failed %s\n", ToString(Ret));
+        return false;
+    }
+    return true;
+}
+
+VkImageAspectFlags AspectOf(format Format)
+{
+    switch(Format)
+    {
+        case format::FORMAT_D32_FLOAT: return VK_IMAGE_ASPECT_DEPTH_BIT;
+        default: return VK_IMAGE_ASPECT_COLOR_BIT;
+    }
+}
 
 void DestroyDepthTarget(device *Device)
 {
@@ -445,7 +513,7 @@ bool RecreateSwapchain(device *Device)
     return true;
 }
 
-void TransitionImage(device *Device, VkCommandBuffer Cmd, VkImage Image, VkImageAspectFlags Aspect, VkImageLayout OldLayout, VkImageLayout NewLayout)
+void TransitionImage(command_buffer *Commands, VkImage Image, VkImageLayout OldLayout, VkImageLayout NewLayout, const VkImageSubresourceRange &Range)
 {
     const VkImageMemoryBarrier2 Barrier = {
         .sType = VK_STRUCTURE_TYPE_IMAGE_MEMORY_BARRIER_2,
@@ -458,7 +526,7 @@ void TransitionImage(device *Device, VkCommandBuffer Cmd, VkImage Image, VkImage
         .srcQueueFamilyIndex = VK_QUEUE_FAMILY_IGNORED,
         .dstQueueFamilyIndex = VK_QUEUE_FAMILY_IGNORED,
         .image = Image,
-        .subresourceRange = {.aspectMask = Aspect, .levelCount = 1, .layerCount = 1},
+        .subresourceRange = Range,
     };
 
     const VkDependencyInfo DependencyInfo = {
@@ -466,7 +534,7 @@ void TransitionImage(device *Device, VkCommandBuffer Cmd, VkImage Image, VkImage
         .imageMemoryBarrierCount = 1,
         .pImageMemoryBarriers = &Barrier,
     };
-    Device->DispatchTable.cmdPipelineBarrier2(Cmd, &DependencyInfo);
+    Commands->State->DispatchTable.cmdPipelineBarrier2(Commands->Handle, &DependencyInfo);
 }
 
 bool CreateBackingBuffer(device *Device, VkDeviceSize Size, VkBufferUsageFlags Usage, backing_buffer &Out)
@@ -758,7 +826,7 @@ device *InitDevice(const device_desc *Desc)
     }
 
     const VkPushConstantRange RootRange = {.stageFlags = VK_SHADER_STAGE_ALL, .offset = 0, .size = MAX_ROOT_SIZE};
-    CONST VkPipelineLayoutCreateInfo LayoutInfo = {
+    const VkPipelineLayoutCreateInfo LayoutInfo = {
         .sType = VK_STRUCTURE_TYPE_PIPELINE_LAYOUT_CREATE_INFO,
         .pushConstantRangeCount = 1,
         .pPushConstantRanges = &RootRange,
@@ -849,6 +917,72 @@ void DestroyGpuHeap(gpu_heap *Heap)
     delete Heap->Owner;
 }
 
+texture *CreateTexture(device *Device, command_buffer *Commands, const texture_desc *Desc)
+{
+    assert(Desc->Width > 0 || Desc->Height > 0 || Desc->MipLevels > 0);
+    assert(Desc->Format != format::FORMAT_UNDEFINED || Desc->Usage != texture_usage::TEXTURE_USAGE_NONE);
+
+    texture *Texture = new texture{
+        .State = Device,
+        .Width = Desc->Width,
+        .Height = Desc->Height,
+        .Format = Desc->Format,
+        .MipLevels = Desc->MipLevels,
+    };
+    const VkImageCreateInfo ImageInfo = {
+        .sType = VK_STRUCTURE_TYPE_IMAGE_CREATE_INFO,
+        .imageType = VK_IMAGE_TYPE_2D,
+        .format = ToVk(Desc->Format),
+        .extent = {.width = Desc->Width, .height = Desc->Height, .depth = 1},
+        .mipLevels = Desc->MipLevels,
+        .arrayLayers = 1,
+        .samples = VK_SAMPLE_COUNT_1_BIT,
+        .tiling = VK_IMAGE_TILING_OPTIMAL,
+        .usage = ToVk(Desc->Usage),
+        .initialLayout = VK_IMAGE_LAYOUT_UNDEFINED,
+    };
+    if(const VkResult Ret = Device->DispatchTable.createImage(&ImageInfo, nullptr, &Texture->Image); Ret != VK_SUCCESS)
+    {
+        fprintf(stderr, "leis: CreateTexture createImage failed %s\n", ToString(Ret));
+        DestroyTexture(Texture);
+        return nullptr;
+    }
+    if(!AllocateAndBindImage(Device, Texture->Image, GPU_VISIBLE_ONLY, &Texture->Memory))
+    {
+        DestroyTexture(Texture);
+        return nullptr;
+    }
+    TransitionImage(Commands, Texture->Image, VK_IMAGE_LAYOUT_UNDEFINED, VK_IMAGE_LAYOUT_GENERAL,
+        {
+            .aspectMask = AspectOf(Desc->Format),
+            .levelCount = VK_REMAINING_MIP_LEVELS,
+            .layerCount = VK_REMAINING_ARRAY_LAYERS,
+        });
+    const VkImageViewCreateInfo ViewInfo = {
+        .sType = VK_STRUCTURE_TYPE_IMAGE_VIEW_CREATE_INFO,
+        .image = Texture->Image,
+        .viewType = VK_IMAGE_VIEW_TYPE_2D,
+        .format = ImageInfo.format,
+        .subresourceRange = {.aspectMask = AspectOf(Desc->Format), .levelCount = VK_REMAINING_MIP_LEVELS, .layerCount = VK_REMAINING_ARRAY_LAYERS},
+    };
+    if(const VkResult Ret = Device->DispatchTable.createImageView(&ViewInfo, nullptr, &Texture->View); Ret != VK_SUCCESS)
+    {
+        fprintf(stderr, "leis: CreateTexture createImageView failed\n");
+        DestroyTexture(Texture);
+        return nullptr;
+    }
+    return Texture;
+}
+
+void DestroyTexture(texture *Texture)
+{
+    if(!Texture) return;
+    Texture->State->DispatchTable.destroyImageView(Texture->View, nullptr);
+    Texture->State->DispatchTable.destroyImage(Texture->Image, nullptr);
+    Texture->State->DispatchTable.freeMemory(Texture->Memory, nullptr);
+    delete Texture;
+}
+
 command_buffer *BeginCommands(device *Device)
 {
     command_buffer *Cmd = &Device->CommandBuffers[Device->NextCommandBuffer];
@@ -882,7 +1016,13 @@ void BeginRendering(command_buffer *Commands)
 
     VkImage Image = Device->SwapchainImages[Device->ImageIndex];
     VkImageView View = Device->SwapchainViews[Device->ImageIndex];
-    TransitionImage(Device, Commands->Handle, Image, VK_IMAGE_ASPECT_COLOR_BIT, VK_IMAGE_LAYOUT_UNDEFINED, VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL);
+
+    TransitionImage(Commands, Image, VK_IMAGE_LAYOUT_UNDEFINED, VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL,
+        {
+            .aspectMask = VK_IMAGE_ASPECT_COLOR_BIT,
+            .levelCount = VK_REMAINING_MIP_LEVELS,
+            .layerCount = VK_REMAINING_ARRAY_LAYERS,
+        });
 
     const VkRenderingAttachmentInfo ColorAttachment = {
         .sType = VK_STRUCTURE_TYPE_RENDERING_ATTACHMENT_INFO,
@@ -894,7 +1034,12 @@ void BeginRendering(command_buffer *Commands)
     };
 
     depth_target &Depth = Device->Depth;
-    TransitionImage(Device, Commands->Handle, Depth.Image, VK_IMAGE_ASPECT_DEPTH_BIT, VK_IMAGE_LAYOUT_UNDEFINED, VK_IMAGE_LAYOUT_DEPTH_ATTACHMENT_OPTIMAL);
+    TransitionImage(Commands, Depth.Image, VK_IMAGE_LAYOUT_UNDEFINED, VK_IMAGE_LAYOUT_DEPTH_ATTACHMENT_OPTIMAL,
+        {
+            .aspectMask = VK_IMAGE_ASPECT_DEPTH_BIT,
+            .levelCount = VK_REMAINING_MIP_LEVELS,
+            .layerCount = VK_REMAINING_ARRAY_LAYERS,
+        });
     const VkRenderingAttachmentInfo DepthAttachment = {
         .sType = VK_STRUCTURE_TYPE_RENDERING_ATTACHMENT_INFO,
         .imageView = Depth.View,
@@ -1015,7 +1160,13 @@ void SubmitAndPresent(command_buffer *Commands)
 
     const VkImageLayout OldLayout = Device->SwapchainImageRendered ? VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL : VK_IMAGE_LAYOUT_UNDEFINED;
     VkImage Image = Device->SwapchainImages[Device->ImageIndex];
-    TransitionImage(Device, Commands->Handle, Image, VK_IMAGE_ASPECT_COLOR_BIT, OldLayout, VK_IMAGE_LAYOUT_PRESENT_SRC_KHR);
+
+    TransitionImage(Commands, Image, OldLayout, VK_IMAGE_LAYOUT_PRESENT_SRC_KHR,
+        {
+            .aspectMask = VK_IMAGE_ASPECT_COLOR_BIT,
+            .levelCount = VK_REMAINING_MIP_LEVELS,
+            .layerCount = VK_REMAINING_ARRAY_LAYERS,
+        });
 
     Device->DispatchTable.resetFences(1, &Ctx.Presented);
     SubmitCommands(Commands, Ctx.Acquired, Ctx.Rendered);

@@ -15,13 +15,52 @@ struct device;
 struct pso;
 struct command_buffer;
 struct gpu_heap_owner;
+struct texture;
+struct texture_descriptor_heap;
+struct sampler_descriptor_heap;
 
 enum class format : u8
 {
+    FORMAT_RGBA8_UNORM,
     FORMAT_RGBA8_SRGB,
+
+    FORMAT_BGRA8_UNORM,
     FORMAT_BGRA8_SRGB,
+
     FORMAT_D32_FLOAT,
+
     FORMAT_UNDEFINED,
+};
+
+enum texture_usage : u32
+{
+    TEXTURE_USAGE_NONE = 0,
+    TEXTURE_USAGE_SAMPLED = 1u << 0,
+    TEXTURE_USAGE_TRANSFER_DST = 1u << 1u,
+    TEXTURE_USAGE_COLOR_TARGET = 1u << 2u,
+    TEXTURE_USAGE_DEPTH_TARGET = 1u << 3u,
+};
+
+constexpr texture_usage operator|(texture_usage Lhs, texture_usage Rhs) { return static_cast<texture_usage>(static_cast<u32>(Lhs) | static_cast<u32>(Rhs)); }
+
+template<typename T>
+constexpr bool HasFlag(T Value, T Flag)
+{
+    static_assert(std::is_enum_v<T>);
+    using U = std::underlying_type_t<T>;
+    return (static_cast<U>(Value) & static_cast<U>(Flag)) == static_cast<U>(Flag);
+}
+
+enum class filter : u8
+{
+    FILTER_LINEAR,
+    FILTER_NEAREST,
+};
+
+enum class address_mode : u8
+{
+    ADDRESS_MODE_REPEAT,
+    ADDRESS_MODE_CLAMP_TO_EDGE,
 };
 
 struct device_desc
@@ -47,6 +86,25 @@ struct graphics_pso_desc
 struct compute_pso_desc
 {
     std::vector<u32> ComputeSpv;
+};
+
+struct texture_desc
+{
+    u32 Width = 0;
+    u32 Height = 0;
+    format Format = format::FORMAT_UNDEFINED;
+    texture_usage Usage = texture_usage::TEXTURE_USAGE_SAMPLED;
+    u32 MipLevels = 1;
+};
+
+struct sampler_desc
+{
+    filter MinFilter = filter::FILTER_LINEAR;
+    filter MagFilter = filter::FILTER_LINEAR;
+    filter MipFilter = filter::FILTER_LINEAR;
+    address_mode AddressU = address_mode::ADDRESS_MODE_REPEAT;
+    address_mode AddressV = address_mode::ADDRESS_MODE_REPEAT;
+    address_mode AddressW = address_mode::ADDRESS_MODE_REPEAT;
 };
 
 template<typename T>
@@ -76,6 +134,19 @@ void DestroyPSO(pso *PSO);
 [[nodiscard]] gpu_heap CreateGpuHeap(device *Device, u64 Size);
 void DestroyGpuHeap(gpu_heap *Heap);
 
+[[nodiscard]] texture *CreateTexture(device *Device, command_buffer *Commands, const texture_desc *Desc);
+void DestroyTexture(texture *Texture);
+
+[[nodiscard]] texture_descriptor_heap *CreateTextureDescriptorHeap(device *Device, u32 Capacity);
+void DestroyTextureDescriptorHeap(texture_descriptor_heap *Heap);
+void WriteTextureDescriptor(texture_descriptor_heap *Heap, u32 Index, const texture *Texture);
+
+[[nodiscard]] sampler_descriptor_heap *CreateSamplerDescriptorHeap(device *Device, u32 Capacity);
+void DestroySamplerDescriptorHeap(sampler_descriptor_heap *Heap);
+void WriteSamplerDescriptor(sampler_descriptor_heap *Heap, u32 Index, const sampler_desc *Desc);
+
+void CopyMemoryToTexture(command_buffer *Commands, const gpu_heap *Heap, const void *SrcGpu, texture *Dst);
+
 template<typename T>
 [[nodiscard]] gpu_cpu_range<T> Allocate(gpu_heap *Heap, u64 *Offset, u32 Count)
 {
@@ -98,6 +169,9 @@ void BindPSO(command_buffer *Commands, const pso *PSO);
 void Draw(command_buffer *Commands, const void *Root, u32 RootSize, u32 VertexCount, u32 InstanceCount = 1, u32 FirstVertex = 0, u32 FirstInstance = 0);
 void Dispatch(command_buffer *Commands, const void *Root, u32 RootSize, u32 GroupCountX, u32 GroupCountY = 1, u32 GroupCountZ = 1);
 void Barrier(command_buffer *Commands);
+
+void SetTextureDescriptorHeap(command_buffer *Commands, texture_descriptor_heap *Heap);
+void SetSamplerDescriptorHeap(command_buffer *Commands, sampler_descriptor_heap *Heap);
 
 template<typename T>
 void Draw(command_buffer *Commands, const T &Root, u32 VertexCount, u32 InstanceCount = 1, u32 FirstVertex = 0, u32 FirstInstance = 0)

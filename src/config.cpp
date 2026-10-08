@@ -8,6 +8,8 @@ namespace
 
 constexpr u32 MAX_SWAPCHAIN_IMAGE = 8;
 constexpr u32 COMMAND_BUFFER_COUNT = 4;
+constexpr u32 MAX_TEXTURE_DESCRIPTORS = 16384;
+constexpr u32 MAX_SAMPLER_DESCRIPTORS = 16;
 
 constexpr VkBufferUsageFlags UNIVERSAL_BUFFER_USAGE = VK_BUFFER_USAGE_SHADER_DEVICE_ADDRESS_BIT | VK_BUFFER_USAGE_STORAGE_BUFFER_BIT |
     VK_BUFFER_USAGE_INDEX_BUFFER_BIT | VK_BUFFER_USAGE_TRANSFER_SRC_BIT | VK_BUFFER_USAGE_TRANSFER_DST_BIT;
@@ -25,6 +27,11 @@ constexpr VkPhysicalDeviceVulkan11Features REQUIRED_FEATURES_11 = {
 
 constexpr VkPhysicalDeviceVulkan12Features REQUIRED_FEATURES_12 = {
     .sType = VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_VULKAN_1_2_FEATURES,
+    .descriptorIndexing = VK_TRUE,
+    .shaderSampledImageArrayNonUniformIndexing = VK_TRUE,
+    .descriptorBindingSampledImageUpdateAfterBind = VK_TRUE,
+    .descriptorBindingPartiallyBound = VK_TRUE, // empty slots are legal
+    .runtimeDescriptorArray = VK_TRUE, // Texture2D Textures[]
     .scalarBlockLayout = VK_TRUE, // C-like struct layout shared with Slang (-fvk-use-c-layout)
     .timelineSemaphore = VK_TRUE, // command buffer retirement
     .bufferDeviceAddress = VK_TRUE, // GPU pointers in push constants
