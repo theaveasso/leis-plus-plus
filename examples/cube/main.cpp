@@ -1,38 +1,12 @@
 #include <cstdlib>
-#include <fstream>
-#include <ios>
 
 #include <glm/gtc/matrix_transform.hpp>
 
 #include <leis/leis.h>
+#include <leis/platform/file.h>
 #include <leis/platform/window.h>
 
 #include "cube_shared.h"
-
-std::vector<u32> ReadFile(const char *Path)
-{
-    std::ifstream File(Path, std::ios::ate | std::ios::binary);
-    if(!File.is_open())
-    {
-        fprintf(stderr, "cannot open %s\n", Path);
-        return {};
-    }
-
-    size_t ByteSize = (size_t)File.tellg();
-    if(ByteSize <= 0 || ByteSize % 4 != 0)
-    {
-        fprintf(stderr, "%s is not SPIRV-V (%lld bytes)\n", Path, (long long)ByteSize);
-        return {};
-    }
-    std::vector<u32> Words((size_t)(ByteSize / 4));
-    File.seekg(0);
-    if(!File.read((char *)Words.data(), ByteSize))
-    {
-        fprintf(stderr, "failed reading %s\n", Path);
-        return {};
-    }
-    return Words;
-}
 
 constexpr int WINDOW_WIDTH = 640;
 constexpr int WINDOW_HEIGHT = 480;
@@ -79,8 +53,8 @@ int main()
     }
 
     leis::graphics_pso_desc PipelineDesc = {
-        .VertexSpv = ReadFile("cube.vert.spv"),
-        .FragmentSpv = ReadFile("cube.frag.spv"),
+        .VertexSpv = leis::ReadSpv("cube.vert.spv"),
+        .FragmentSpv = leis::ReadSpv("cube.frag.spv"),
         .EnableDepthTest = true,
     };
     leis::pso *Pipeline = leis::CreateGraphicsPSO(Device, &PipelineDesc);

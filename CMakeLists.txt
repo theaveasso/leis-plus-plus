@@ -22,6 +22,7 @@ add_library(
     include/leis/platform/window.h
     include/leis/native_window.h
     src/platform/window.cpp
+    src/platform/file.cpp
 )
 add_library(leis::window ALIAS leis_window)
 target_include_directories(
