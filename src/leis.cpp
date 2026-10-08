@@ -199,6 +199,29 @@ u32 FindMemoryType(device *Device, u32 TypeBits, VkMemoryPropertyFlags Required,
     return ~0u;
 }
 
+pso *BuildComputePipeline(device *Device, VkShaderModule ComputeModule)
+{
+    const VkPipelineShaderStageCreateInfo ShaderStageInfo = {
+        .sType = VK_STRUCTURE_TYPE_PIPELINE_SHADER_STAGE_CREATE_INFO,
+        .stage = VK_SHADER_STAGE_COMPUTE_BIT,
+        .module = ComputeModule,
+        .pName = "CompMain",
+    };
+
+    const VkComputePipelineCreateInfo PipelineInfo = {
+        .sType = VK_STRUCTURE_TYPE_COMPUTE_PIPELINE_CREATE_INFO,
+        .stage = ShaderStageInfo,
+        .layout = Device->PipelineLayout,
+    };
+    VkPipeline Pipeline = VK_NULL_HANDLE;
+    if(const VkResult Ret = Device->DispatchTable.createComputePipelines(VK_NULL_HANDLE, 1, &PipelineInfo, nullptr, &Pipeline); Ret != VK_SUCCESS)
+    {
+        fprintf(stderr, "leis: BuildComputePipeline createComputePipelines failed %s\n", ToString(Ret));
+        return nullptr;
+    }
+    return new pso{.State = Device, .Handle = Pipeline, .BindPoint = VK_PIPELINE_BIND_POINT_COMPUTE};
+}
+
 pso *BuildGraphicsPipeline(device *Device, const graphics_pso_desc *Desc, VkShaderModule VertexModule, VkShaderModule FragmentModule)
 {
     const VkPipelineShaderStageCreateInfo ShaderStagesInfo[2] = {
@@ -736,9 +759,15 @@ pso *CreateGraphicsPSO(device *Device, const graphics_pso_desc *Desc)
 
 pso *CreateComputePSO(device *Device, const compute_pso_desc *Desc)
 {
-    (void)Device;
-    (void)Desc;
-    return nullptr;
+    VkShaderModule ComputeModule = CreateShaderModule(Device, Desc->ComputeSpv);
+    pso *PSO = nullptr;
+    if(ComputeModule != VK_NULL_HANDLE)
+        PSO = BuildComputePipeline(Device, ComputeModule);
+    else
+        fprintf(stderr, "leis: CreateComputePSO: CreateShaderModule failed (c:FAILED)\n");
+
+    Device->DispatchTable.destroyShaderModule(ComputeModule, nullptr);
+    return PSO;
 }
 
 void DestroyPSO(pso *PSO)

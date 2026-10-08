@@ -46,7 +46,7 @@ struct graphics_pso_desc
 
 struct compute_pso_desc
 {
-    const char *ComputeSpvPath;
+    std::vector<u32> ComputeSpv;
 };
 
 template<typename T>
