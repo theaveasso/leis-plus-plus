@@ -85,6 +85,10 @@ template<typename T>
     return {.Cpu = Heap->Range.Cpu ? (T *)(Heap->Range.Cpu + Start) : nullptr, .Gpu = (T *)(Heap->Range.Gpu + Start), .Count = Count};
 }
 
+[[nodiscard]] bool Acquire(device *Device);
+void Submit(command_buffer *Commands);
+void SubmitAndPresent(command_buffer *Commands);
+
 [[nodiscard]] command_buffer *BeginCommands(device *Device);
 void WaitForCommands(command_buffer *Commands);
 
@@ -108,8 +112,4 @@ void Dispatch(command_buffer *Commands, const T &Root, u32 GroupCountX, u32 Grou
     static_assert(sizeof(T) % 4 == 0 && sizeof(T) <= MAX_ROOT_SIZE);
     Dispatch(Commands, &Root, sizeof(T), GroupCountX, GroupCountY, GroupCountZ);
 }
-
-[[nodiscard]] bool Acquire(device *Device);
-void Submit(command_buffer *Commands);
-void SubmitAndPresent(command_buffer *Commands);
 } // namespace leis
