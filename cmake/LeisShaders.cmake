@@ -9,7 +9,7 @@ set(LEIS_SLANG_FLAGS
     -emit-spirv-directly
     -fvk-use-entrypoint-name
     -fvk-use-c-layout
-    -matrix-layout-row-major
+    -matrix-layout-column-major
 )
 
 function(leis_add_shader target source)

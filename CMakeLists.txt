@@ -14,6 +14,7 @@ option(LEIS_BUILD_EXAMPLES "Build LEIS examples" ON)
 find_package(Vulkan REQUIRED COMPONENTS glslc)
 find_package(vk-bootstrap CONFIG REQUIRED)
 find_package(glfw3 CONFIG REQUIRED)
+find_package(glm CONFIG REQUIRED)
 
 add_library(
     leis_window
@@ -27,7 +28,7 @@ target_include_directories(
     leis_window
     PUBLIC ${CMAKE_CURRENT_SOURCE_DIR}/include
 )
-target_link_libraries(leis_window PRIVATE glfw)
+target_link_libraries(leis_window PRIVATE glfw glm::glm)
 leis_target_options(leis_window)
 
 add_library(

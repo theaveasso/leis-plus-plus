@@ -12,9 +12,11 @@ typedef int32_t s32;
 typedef int64_t s64;
 typedef float f32;
 typedef double f64;
+typedef uintptr_t umm;
 
 static_assert(sizeof(f32) == 4);
 static_assert(sizeof(f64) == 8);
+static_assert(sizeof(void *) == 8);
 
 namespace leis
 {
@@ -29,4 +31,5 @@ using ::u16;
 using ::u32;
 using ::u64;
 using ::u8;
+using ::umm;
 } // namespace leis

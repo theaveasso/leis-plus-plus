@@ -1,8 +1,8 @@
 #include "leis/leis.h"
-#include <cstddef>
+
+#include <cassert>
 #include <cstdio>
 #include <vector>
-#include <vulkan/vulkan_core.h>
 
 // clang-format off
 #define VK_USE_PLATFORM_WIN32_KHR
@@ -12,9 +12,6 @@
 
 namespace leis
 {
-constexpr u32 MAX_SWAPCHAIN_IMAGE = 8;
-constexpr u32 COMMAND_BUFFER_COUNT = 4;
-
 struct command_buffer
 {
     device *State = nullptr;
@@ -39,6 +36,7 @@ struct device
     vkb::PhysicalDevice PhysicalDevice;
     vkb::Device LogicalDevice;
     vkb::DispatchTable DispatchTable;
+    u32 HeapMemoryType = ~0u;
     VkQueue Queue = VK_NULL_HANDLE;
     u32 QueueFamily;
     command_buffer CommandBuffers[COMMAND_BUFFER_COUNT];
@@ -72,6 +70,20 @@ struct pso
     device *State;
     VkPipeline Handle;
     VkPipelineBindPoint BindPoint;
+};
+
+struct backing_buffer
+{
+    VkBuffer Handle = VK_NULL_HANDLE;
+    VkDeviceMemory DeviceMemory = VK_NULL_HANDLE;
+    void *Mapped = nullptr;
+    VkDeviceAddress Address = 0;
+};
+
+struct gpu_heap_owner
+{
+    device *State = nullptr;
+    backing_buffer Backing;
 };
 
 namespace
@@ -164,6 +176,18 @@ VkShaderModule CreateShaderModule(device *Device, const std::vector<u32> &Code)
         return VK_NULL_HANDLE;
     }
     return Module;
+}
+
+u32 FindMemoryType(device *Device, u32 TypeBits, VkMemoryPropertyFlags Required, VkMemoryPropertyFlags Preferred)
+{
+    VkPhysicalDeviceMemoryProperties Properties = Device->PhysicalDevice.memory_properties;
+    for(u32 Index = 0; Index < Properties.memoryTypeCount; ++Index)
+    {
+        if((TypeBits & (1u << Index)) == 0) continue;
+        const VkMemoryPropertyFlags Flags = Properties.memoryTypes[Index].propertyFlags;
+        if((Flags & Required) == Required && ((Flags & Preferred) == Preferred)) return Index;
+    }
+    return ~0u;
 }
 
 pso *BuildGraphicsPipeline(device *Device, VkShaderModule VertexModule, VkShaderModule FragmentModule)
@@ -334,6 +358,56 @@ void TransitionImage(device *Device, VkCommandBuffer Cmd, VkImage Image, VkImage
     Device->DispatchTable.cmdPipelineBarrier2(Cmd, &DependencyInfo);
 }
 
+bool CreateBackingBuffer(device *Device, VkDeviceSize Size, VkBufferUsageFlags Usage, backing_buffer &Out)
+{
+    Out = {};
+    const VkBufferCreateInfo BufferInfo = {
+        .sType = VK_STRUCTURE_TYPE_BUFFER_CREATE_INFO,
+        .size = Size,
+        .usage = Usage,
+    };
+    if(const VkResult Ret = Device->DispatchTable.createBuffer(&BufferInfo, nullptr, &Out.Handle); Ret != VK_SUCCESS)
+    {
+        fprintf(stderr, "leis: CreatBackingBuffer createBuffer failed %s\n", ToString(Ret));
+        return false;
+    }
+    VkMemoryRequirements Requirements = {};
+    Device->DispatchTable.getBufferMemoryRequirements(Out.Handle, &Requirements);
+
+    const VkMemoryAllocateFlagsInfo FlagsInfo = {
+        .sType = VK_STRUCTURE_TYPE_MEMORY_ALLOCATE_FLAGS_INFO,
+        .flags = VK_MEMORY_ALLOCATE_DEVICE_ADDRESS_BIT,
+    };
+    const VkMemoryAllocateInfo AllocateInfo = {
+        .sType = VK_STRUCTURE_TYPE_MEMORY_ALLOCATE_INFO,
+        .pNext = &FlagsInfo,
+        .allocationSize = Requirements.size,
+        .memoryTypeIndex = Device->HeapMemoryType,
+    };
+    if(const VkResult Ret = Device->DispatchTable.allocateMemory(&AllocateInfo, nullptr, &Out.DeviceMemory); Ret != VK_SUCCESS)
+    {
+        fprintf(stderr, "leis: CreatBackingBuffer allocateMemory failed %s\n", ToString(Ret));
+        return false;
+    }
+    if(const VkResult Ret = Device->DispatchTable.bindBufferMemory(Out.Handle, Out.DeviceMemory, 0); Ret != VK_SUCCESS)
+    {
+        fprintf(stderr, "leis: CreatBackingBuffer bindBufferMemory failed %s\n", ToString(Ret));
+        return false;
+    }
+    if(const VkResult Ret = Device->DispatchTable.mapMemory(Out.DeviceMemory, 0, VK_WHOLE_SIZE, 0, &Out.Mapped); Ret != VK_SUCCESS)
+    {
+        fprintf(stderr, "leis: CreatBackingBuffer mapMemory failed %s\n", ToString(Ret));
+        return false;
+    }
+
+    const VkBufferDeviceAddressInfo AddressInfo = {
+        .sType = VK_STRUCTURE_TYPE_BUFFER_DEVICE_ADDRESS_INFO,
+        .buffer = Out.Handle,
+    };
+    Out.Address = Device->DispatchTable.getBufferDeviceAddress(&AddressInfo);
+    return true;
+}
+
 } // namespace
 
 device::~device()
@@ -453,6 +527,31 @@ device *InitDevice(const device_desc *Desc)
     Device->Queue = QueueRet->first;
     Device->QueueFamily = QueueRet->second;
 
+    const VkBufferCreateInfo BufferInfo = {
+        .sType = VK_STRUCTURE_TYPE_BUFFER_CREATE_INFO,
+        .size = 1,
+        .usage = UNIVERSAL_BUFFER_USAGE,
+    };
+    const VkDeviceBufferMemoryRequirements RequirementsInfo = {
+        .sType = VK_STRUCTURE_TYPE_DEVICE_BUFFER_MEMORY_REQUIREMENTS,
+        .pCreateInfo = &BufferInfo,
+    };
+    VkMemoryRequirements2 Requirements = {.sType = VK_STRUCTURE_TYPE_MEMORY_REQUIREMENTS_2};
+    Device->DispatchTable.getDeviceBufferMemoryRequirements(&RequirementsInfo, &Requirements);
+
+    VkMemoryRequirements Ordinary = Requirements.memoryRequirements;
+    u32 MemoryType = FindMemoryType(Device, Ordinary.memoryTypeBits, CPU_VISIBLE_REQUIRED, CPU_VISIBLE_PREFERRED);
+    if(MemoryType == ~0u)
+    {
+        MemoryType = FindMemoryType(Device, Ordinary.memoryTypeBits, CPU_VISIBLE_REQUIRED, 0);
+        if(MemoryType == ~0u)
+        {
+            fprintf(stderr, "leis: FindMemoryType failed to find suitable memory types\n");
+            return AbortDeviceInit(Device);
+        }
+    }
+    Device->HeapMemoryType = MemoryType;
+
     Device->PresentContextCount = Desc->DesiredSwapchainImageCount;
     Device->SwapchainFormat = Desc->DesiredSwapchainFormat;
     if(!RecreateSwapchain(Device)) return AbortDeviceInit(Device);
@@ -525,6 +624,12 @@ void WaitIdle(device *Device)
     }
 }
 
+void GetSwapchainExtent(device *Device, int *Width, int *Height)
+{
+    *Width = Device->Swapchain.extent.width;
+    *Height = Device->Swapchain.extent.height;
+}
+
 pso *CreateGraphicsPSO(device *Device, const graphics_pso_desc *Desc)
 {
     VkShaderModule VertexModule = CreateShaderModule(Device, Desc->VertexSpv);
@@ -552,6 +657,30 @@ void DestroyPSO(pso *PSO)
     if(!PSO) return;
     PSO->State->DispatchTable.destroyPipeline(PSO->Handle, nullptr);
     delete PSO;
+}
+
+gpu_heap CreateGpuHeap(device *Device, u64 Size)
+{
+    if(Size == 0) return {};
+    gpu_heap Heap = {.Owner = new gpu_heap_owner{.State = Device, .Backing = {}}};
+    if(!CreateBackingBuffer(Device, Size, UNIVERSAL_BUFFER_USAGE, Heap.Owner->Backing))
+    {
+        DestroyGpuHeap(&Heap);
+        return {};
+    }
+    const backing_buffer &BackingBuffer = Heap.Owner->Backing;
+    Heap.Range = {.Cpu = (u8 *)BackingBuffer.Mapped, .Gpu = (u8 *)(umm)BackingBuffer.Address, .Count = Size};
+    return Heap;
+}
+
+void DestroyGpuHeap(gpu_heap *Heap)
+{
+    if(!Heap->Owner) return;
+    device *Device = Heap->Owner->State;
+    if(Heap->Owner->Backing.Mapped) Device->DispatchTable.unmapMemory(Heap->Owner->Backing.DeviceMemory);
+    Device->DispatchTable.destroyBuffer(Heap->Owner->Backing.Handle, nullptr);
+    Device->DispatchTable.freeMemory(Heap->Owner->Backing.DeviceMemory, nullptr);
+    delete Heap->Owner;
 }
 
 command_buffer *BeginCommands(device *Device)

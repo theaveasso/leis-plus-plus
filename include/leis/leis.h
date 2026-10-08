@@ -53,7 +53,7 @@ struct gpu_cpu_range
 {
     T *Cpu = nullptr;
     T *Gpu = nullptr;
-    u32 Count = 0;
+    u64 Count = 0;
 };
 
 struct gpu_heap
@@ -66,12 +66,14 @@ struct gpu_heap
 void DestroyDevice(device *Device);
 void WaitIdle(device *Device);
 
+void GetSwapchainExtent(device *Device, int *Width, int *Height);
+
 [[nodiscard]] pso *CreateGraphicsPSO(device *Device, const graphics_pso_desc *Desc);
 [[nodiscard]] pso *CreateComputePSO(device *Device, const compute_pso_desc *Desc);
 void DestroyPSO(pso *PSO);
 
 [[nodiscard]] gpu_heap CreateGpuHeap(device *Device, u64 Size);
-void DestroyGpuHeap(device *Device, gpu_heap Heap);
+void DestroyGpuHeap(gpu_heap *Heap);
 
 template<typename T>
 [[nodiscard]] gpu_cpu_range<T> Allocate(gpu_heap *Heap, u64 *Offset, u32 Count)

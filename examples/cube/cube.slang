@@ -1,21 +1,20 @@
-struct VSInput {
-    float3 Position : POSITION0;
-    float3 Color;
-};
+#include "cube_shared.h"
 
 struct VSOutput {
     float4 Position : SV_Position;
     float3 Color;
 }
 
-static const float2 POSITIONS[3] = { float2(0.0, -0.5), float2(0.5, 0.5), float2(-0.5, 0.5) };
-static const float3 COLORS[3] = { float3(1, 0, 0), float3(0, 1, 0), float3(0, 0, 1) };
+[[vk::push_constant]] ConstantBuffer<cube_root> Root;
 
 [shader("vertex")]
 VSOutput VertMain(uint VertexId : SV_VertexID) {
     VSOutput Output;
-    Output.Position = float4(POSITIONS[VertexId], 0.0, 1.0);
-    Output.Color = COLORS[VertexId];
+    u32 Index = Root.IndicesPtr[VertexId];
+    vertex Vertex = Root.VerticesPtr[Index];
+    float4 LocalPos = float4(Vertex.Position * 0.5, 1.0f);
+    Output.Position = mul(Root.MVP, LocalPos);
+    Output.Color = Vertex.Color;
     return Output;
 }
 

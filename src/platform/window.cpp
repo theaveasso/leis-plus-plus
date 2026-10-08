@@ -55,5 +55,7 @@ native_window GetNativeWindow(window *Window)
 
 bool WindowShouldClose(window *Window) { return !Window->Handle || glfwWindowShouldClose(Window->Handle); }
 
+f64 GetTime() { return glfwGetTime(); }
+
 void PumpEvents() { glfwPollEvents(); }
 } // namespace leis
