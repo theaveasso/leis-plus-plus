@@ -328,7 +328,7 @@ bool RecreateSwapchain(device *Device)
     vkb::destroy_swapchain(Device->Swapchain);
 
     Device->Swapchain = SwapchainRet.value();
-    Device->SwapchainRecreate = true;
+    Device->SwapchainRecreate = false;
     Device->SwapchainImages = Device->Swapchain.get_images().value();
     Device->SwapchainViews = Device->Swapchain.get_image_views().value();
     return true;
