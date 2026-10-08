@@ -519,6 +519,54 @@ bool CreateBackingBuffer(device *Device, VkDeviceSize Size, VkBufferUsageFlags U
     return true;
 }
 
+void SubmitCommands(command_buffer *Commands, VkSemaphore Wait, VkSemaphore Signal)
+{
+    device *Device = Commands->State;
+    Device->DispatchTable.endCommandBuffer(Commands->Handle);
+
+    Commands->RetireValue = ++Device->RetirementValue;
+
+    const VkCommandBufferSubmitInfo CmdInfo = {
+        .sType = VK_STRUCTURE_TYPE_COMMAND_BUFFER_SUBMIT_INFO,
+        .commandBuffer = Commands->Handle,
+    };
+    Device->ActiveCommandBuffer = 0;
+
+    VkSemaphoreSubmitInfo WaitInfo = {};
+    if(Wait != VK_NULL_HANDLE)
+        WaitInfo = {
+            .sType = VK_STRUCTURE_TYPE_SEMAPHORE_SUBMIT_INFO,
+            .semaphore = Wait,
+            .stageMask = VK_PIPELINE_STAGE_2_ALL_COMMANDS_BIT,
+        };
+
+    u32 SignalCount = 0;
+    VkSemaphoreSubmitInfo SignalInfo[2];
+    SignalInfo[SignalCount++] = {
+        .sType = VK_STRUCTURE_TYPE_SEMAPHORE_SUBMIT_INFO,
+        .semaphore = Device->Retirement,
+        .value = Device->RetirementValue,
+        .stageMask = VK_PIPELINE_STAGE_2_ALL_COMMANDS_BIT,
+    };
+    if(Signal != VK_NULL_HANDLE)
+        SignalInfo[SignalCount++] = {
+            .sType = VK_STRUCTURE_TYPE_SEMAPHORE_SUBMIT_INFO,
+            .semaphore = Signal,
+            .stageMask = VK_PIPELINE_STAGE_2_ALL_COMMANDS_BIT,
+        };
+
+    const VkSubmitInfo2 SubmitInfo = {
+        .sType = VK_STRUCTURE_TYPE_SUBMIT_INFO_2,
+        .waitSemaphoreInfoCount = Wait == VK_NULL_HANDLE ? 0u : 1u,
+        .pWaitSemaphoreInfos = Wait == VK_NULL_HANDLE ? nullptr : &WaitInfo,
+        .commandBufferInfoCount = 1,
+        .pCommandBufferInfos = &CmdInfo,
+        .signalSemaphoreInfoCount = SignalCount,
+        .pSignalSemaphoreInfos = SignalInfo,
+    };
+    Device->DispatchTable.queueSubmit2(Device->Queue, 1, &SubmitInfo, VK_NULL_HANDLE);
+}
+
 } // namespace
 
 device::~device()
@@ -806,21 +854,26 @@ command_buffer *BeginCommands(device *Device)
     command_buffer *Cmd = &Device->CommandBuffers[Device->NextCommandBuffer];
     Device->NextCommandBuffer = (Device->NextCommandBuffer + 1) % COMMAND_BUFFER_COUNT;
 
-    const VkSemaphoreWaitInfo WaitInfo = {
-        .sType = VK_STRUCTURE_TYPE_SEMAPHORE_WAIT_INFO,
-        .semaphoreCount = 1,
-        .pSemaphores = &Device->Retirement,
-        .pValues = &Cmd->RetireValue,
-    };
-    Device->DispatchTable.waitSemaphores(&WaitInfo, ~0ull);
+    WaitForCommands(Cmd);
     Device->DispatchTable.resetCommandPool(Cmd->Pool, 0);
-
     const VkCommandBufferBeginInfo BeginInfo = {
         .sType = VK_STRUCTURE_TYPE_COMMAND_BUFFER_BEGIN_INFO,
         .flags = VK_COMMAND_BUFFER_USAGE_ONE_TIME_SUBMIT_BIT,
     };
     Device->DispatchTable.beginCommandBuffer(Cmd->Handle, &BeginInfo);
     return Cmd;
+}
+
+void WaitForCommands(command_buffer *Commands)
+{
+    device *Device = Commands->State;
+    const VkSemaphoreWaitInfo WaitInfo = {
+        .sType = VK_STRUCTURE_TYPE_SEMAPHORE_WAIT_INFO,
+        .semaphoreCount = 1,
+        .pSemaphores = &Device->Retirement,
+        .pValues = &Commands->RetireValue,
+    };
+    Device->DispatchTable.waitSemaphores(&WaitInfo, ~0ull);
 }
 
 void BeginRendering(command_buffer *Commands)
@@ -888,6 +941,31 @@ void Draw(command_buffer *Commands, const void *Root, u32 RootSize, u32 VertexCo
     Device->DispatchTable.cmdDraw(Commands->Handle, VertexCount, InstanceCount, FirstVertex, FirstInstance);
 }
 
+void Dispatch(command_buffer *Commands, const void *Root, u32 RootSize, u32 GroupCountX, u32 GroupCountY, u32 GroupCountZ)
+{
+    device *Device = Commands->State;
+    if(RootSize) Device->DispatchTable.cmdPushConstants(Commands->Handle, Device->PipelineLayout, VK_SHADER_STAGE_ALL, 0, RootSize, Root);
+    Device->DispatchTable.cmdDispatch(Commands->Handle, GroupCountX, GroupCountY, GroupCountZ);
+}
+
+void Barrier(command_buffer *Commands)
+{
+    const VkMemoryBarrier2 Barrier = {
+        .sType = VK_STRUCTURE_TYPE_MEMORY_BARRIER_2,
+        .srcStageMask = VK_PIPELINE_STAGE_2_ALL_COMMANDS_BIT,
+        .srcAccessMask = VK_ACCESS_2_MEMORY_WRITE_BIT,
+        .dstStageMask = VK_PIPELINE_STAGE_2_ALL_COMMANDS_BIT | VK_PIPELINE_STAGE_2_HOST_BIT,
+        .dstAccessMask = VK_ACCESS_2_MEMORY_READ_BIT | VK_ACCESS_2_MEMORY_WRITE_BIT | VK_ACCESS_2_HOST_READ_BIT,
+    };
+
+    const VkDependencyInfo DependencyInfo = {
+        .sType = VK_STRUCTURE_TYPE_DEPENDENCY_INFO,
+        .memoryBarrierCount = 1,
+        .pMemoryBarriers = &Barrier,
+    };
+    Commands->State->DispatchTable.cmdPipelineBarrier2(Commands->Handle, &DependencyInfo);
+}
+
 bool Acquire(device *Device)
 {
     vkb::Swapchain &Swapchain = Device->Swapchain;
@@ -927,6 +1005,8 @@ bool Acquire(device *Device)
     return true;
 }
 
+void Submit(command_buffer *Commands) { SubmitCommands(Commands, VK_NULL_HANDLE, VK_NULL_HANDLE); }
+
 void SubmitAndPresent(command_buffer *Commands)
 {
     device *Device = Commands->State;
@@ -937,44 +1017,8 @@ void SubmitAndPresent(command_buffer *Commands)
     VkImage Image = Device->SwapchainImages[Device->ImageIndex];
     TransitionImage(Device, Commands->Handle, Image, VK_IMAGE_ASPECT_COLOR_BIT, OldLayout, VK_IMAGE_LAYOUT_PRESENT_SRC_KHR);
 
-    Device->DispatchTable.endCommandBuffer(Commands->Handle);
     Device->DispatchTable.resetFences(1, &Ctx.Presented);
-    Commands->RetireValue = ++Device->RetirementValue;
-
-    const VkCommandBufferSubmitInfo CmdInfo = {
-        .sType = VK_STRUCTURE_TYPE_COMMAND_BUFFER_SUBMIT_INFO,
-        .commandBuffer = Commands->Handle,
-    };
-    Device->ActiveCommandBuffer = 0;
-    const VkSemaphoreSubmitInfo WaitInfo = {
-        .sType = VK_STRUCTURE_TYPE_SEMAPHORE_SUBMIT_INFO,
-        .semaphore = Ctx.Acquired,
-        .stageMask = VK_PIPELINE_STAGE_2_ALL_COMMANDS_BIT,
-    };
-    const VkSemaphoreSubmitInfo SignalInfo[2] = {
-        {
-            .sType = VK_STRUCTURE_TYPE_SEMAPHORE_SUBMIT_INFO,
-            .semaphore = Ctx.Rendered,
-            .stageMask = VK_PIPELINE_STAGE_2_ALL_COMMANDS_BIT,
-        },
-        {
-            .sType = VK_STRUCTURE_TYPE_SEMAPHORE_SUBMIT_INFO,
-            .semaphore = Device->Retirement,
-            .value = Device->RetirementValue,
-            .stageMask = VK_PIPELINE_STAGE_2_ALL_COMMANDS_BIT,
-        },
-    };
-    const VkSubmitInfo2 SubmitInfo = {
-        .sType = VK_STRUCTURE_TYPE_SUBMIT_INFO_2,
-        .waitSemaphoreInfoCount = 1,
-        .pWaitSemaphoreInfos = &WaitInfo,
-        .commandBufferInfoCount = 1,
-        .pCommandBufferInfos = &CmdInfo,
-        .signalSemaphoreInfoCount = u32(sizeof(SignalInfo) / sizeof(SignalInfo[0])),
-        .pSignalSemaphoreInfos = SignalInfo,
-    };
-    Device->DispatchTable.queueSubmit2(Device->Queue, 1, &SubmitInfo, VK_NULL_HANDLE);
-
+    SubmitCommands(Commands, Ctx.Acquired, Ctx.Rendered);
     const VkSwapchainPresentFenceInfoKHR PresentFenceInfo = {
         .sType = VK_STRUCTURE_TYPE_SWAPCHAIN_PRESENT_FENCE_INFO_KHR,
         .swapchainCount = 1,

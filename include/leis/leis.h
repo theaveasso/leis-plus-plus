@@ -86,10 +86,14 @@ template<typename T>
 }
 
 [[nodiscard]] command_buffer *BeginCommands(device *Device);
+void WaitForCommands(command_buffer *Commands);
+
 void BeginRendering(command_buffer *Commands);
 void EndRendering(command_buffer *Commands);
 void BindPSO(command_buffer *Commands, const pso *PSO);
 void Draw(command_buffer *Commands, const void *Root, u32 RootSize, u32 VertexCount, u32 InstanceCount = 1, u32 FirstVertex = 0, u32 FirstInstance = 0);
+void Dispatch(command_buffer *Commands, const void *Root, u32 RootSize, u32 GroupCountX, u32 GroupCountY = 1, u32 GroupCountZ = 1);
+void Barrier(command_buffer *Commands);
 
 template<typename T>
 void Draw(command_buffer *Commands, const T &Root, u32 VertexCount, u32 InstanceCount = 1, u32 FirstVertex = 0, u32 FirstInstance = 0)
@@ -98,6 +102,14 @@ void Draw(command_buffer *Commands, const T &Root, u32 VertexCount, u32 Instance
     Draw(Commands, &Root, sizeof(T), VertexCount, InstanceCount, FirstVertex, FirstInstance);
 }
 
+template<typename T>
+void Dispatch(command_buffer *Commands, const T &Root, u32 GroupCountX, u32 GroupCountY = 1, u32 GroupCountZ = 1)
+{
+    static_assert(sizeof(T) % 4 == 0 && sizeof(T) <= MAX_ROOT_SIZE);
+    Dispatch(Commands, &Root, sizeof(T), GroupCountX, GroupCountY, GroupCountZ);
+}
+
 [[nodiscard]] bool Acquire(device *Device);
+void Submit(command_buffer *Commands);
 void SubmitAndPresent(command_buffer *Commands);
 } // namespace leis
