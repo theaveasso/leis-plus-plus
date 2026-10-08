@@ -45,12 +45,16 @@ struct texture_descriptor_heap
 {
     device *State = nullptr;
     VkDescriptorPool Pool = VK_NULL_HANDLE;
-    VkDescriptorSet Set;
-    u32 Capacity;
+    VkDescriptorSet Set = VK_NULL_HANDLE;
+    u32 Capacity = 0;
 };
 
 struct sampler_descriptor_heap
 {
+    device *State = nullptr;
+    VkDescriptorPool Pool = VK_NULL_HANDLE;
+    VkDescriptorSet Set = VK_NULL_HANDLE;
+    u32 Capacity = 0;
 };
 
 struct depth_target
@@ -620,6 +624,36 @@ VkDescriptorSetLayout CreateBindlessSetLayout(device *Device, VkDescriptorType T
     return SetLayout;
 }
 
+bool CreateBindlessPoolAndSet(
+    device *Device, VkDescriptorType Type, u32 Count, VkDescriptorSetLayout Layout, VkDescriptorPool *OutPool, VkDescriptorSet *OutSet)
+{
+    const VkDescriptorPoolSize PoolSize = {.type = Type, .descriptorCount = Count};
+    const VkDescriptorPoolCreateInfo PoolInfo = {
+        .sType = VK_STRUCTURE_TYPE_DESCRIPTOR_POOL_CREATE_INFO,
+        .flags = VK_DESCRIPTOR_POOL_CREATE_UPDATE_AFTER_BIND_BIT,
+        .maxSets = 1,
+        .poolSizeCount = 1,
+        .pPoolSizes = &PoolSize,
+    };
+    if(const VkResult Ret = Device->DispatchTable.createDescriptorPool(&PoolInfo, nullptr, OutPool); Ret != VK_SUCCESS)
+    {
+        fprintf(stderr, "leis: CreateBindlessPoolAndSet createDescriptorPool failed %s\n", ToString(Ret));
+        return false;
+    }
+    const VkDescriptorSetAllocateInfo AllocateInfo = {
+        .sType = VK_STRUCTURE_TYPE_DESCRIPTOR_SET_ALLOCATE_INFO,
+        .descriptorPool = *OutPool,
+        .descriptorSetCount = 1,
+        .pSetLayouts = &Layout,
+    };
+    if(const VkResult Ret = Device->DispatchTable.allocateDescriptorSets(&AllocateInfo, OutSet); Ret != VK_SUCCESS)
+    {
+        fprintf(stderr, "leis: CreateBindlessPoolAndSet allocateDescriptorSets failed %s\n", ToString(Ret));
+        return false;
+    }
+    return true;
+}
+
 void SubmitCommands(command_buffer *Commands, VkSemaphore Wait, VkSemaphore Signal)
 {
     device *Device = Commands->State;
@@ -1024,6 +1058,49 @@ void DestroyTexture(texture *Texture)
     Texture->State->DispatchTable.freeMemory(Texture->Memory, nullptr);
     delete Texture;
 }
+
+texture_descriptor_heap *CreateTextureDescriptorHeap(device *Device, u32 Capacity)
+{
+    assert(!(Capacity > 0 && Capacity <= MAX_TEXTURE_DESCRIPTORS));
+    texture_descriptor_heap *Heap = new texture_descriptor_heap{.State = Device, .Capacity = Capacity};
+    if(!CreateBindlessPoolAndSet(
+           Device, VK_DESCRIPTOR_TYPE_SAMPLED_IMAGE, MAX_TEXTURE_DESCRIPTORS, Device->TextureDescriptorSetLayout, &Heap->Pool, &Heap->Set))
+    {
+        DestroyTextureDescriptorHeap(Heap);
+        return nullptr;
+    }
+    return Heap;
+}
+
+void DestroyTextureDescriptorHeap(texture_descriptor_heap *Heap)
+{
+    if(!Heap) return;
+    Heap->State->DispatchTable.destroyDescriptorPool(Heap->Pool, nullptr);
+    delete Heap;
+}
+
+void WriteTextureDescriptor(texture_descriptor_heap *Heap, u32 Index, const texture *Texture);
+
+sampler_descriptor_heap *CreateSamplerDescriptorHeap(device *Device, u32 Capacity)
+{
+    assert(!(Capacity > 0 && Capacity <= MAX_SAMPLER_DESCRIPTORS));
+    sampler_descriptor_heap *Heap = new sampler_descriptor_heap{.State = Device, .Capacity = Capacity};
+    if(!CreateBindlessPoolAndSet(Device, VK_DESCRIPTOR_TYPE_SAMPLER, MAX_SAMPLER_DESCRIPTORS, Device->SamplerDescriptorSetLayout, &Heap->Pool, &Heap->Set))
+    {
+        DestroySamplerDescriptorHeap(Heap);
+        return nullptr;
+    }
+    return Heap;
+}
+
+void DestroySamplerDescriptorHeap(sampler_descriptor_heap *Heap)
+{
+    if(!Heap) return;
+    Heap->State->DispatchTable.destroyDescriptorPool(Heap->Pool, nullptr);
+    delete Heap;
+}
+
+void WriteSamplerDescriptor(sampler_descriptor_heap *Heap, u32 Index, const sampler_desc *Desc);
 
 command_buffer *BeginCommands(device *Device)
 {

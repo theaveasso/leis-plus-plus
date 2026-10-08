@@ -72,6 +72,16 @@ int main()
     leis::gpu_cpu_range<u32> Indices = leis::Allocate<u32>(&Heap, &Offset, 36);
     memcpy(Indices.Cpu, CUBE_INDICES, sizeof(CUBE_INDICES));
 
+    leis::texture_descriptor_heap *TextureHeap = leis::CreateTextureDescriptorHeap(Device, 1);
+    leis::sampler_descriptor_heap *SamplerHeap = leis::CreateSamplerDescriptorHeap(Device, 1);
+    if(!TextureHeap || !SamplerHeap)
+    {
+        leis::DestroyGpuHeap(&Heap);
+        leis::DestroyDevice(Device);
+        leis::CloseWindow(Window);
+        return EXIT_FAILURE;
+    }
+
     cube_root NearCube = {.MVP = glm::mat4x4(1.0f), .VerticesPtr = Vertices.Gpu, .IndicesPtr = Indices.Gpu};
     cube_root FarCube = {.MVP = glm::mat4x4(1.0f), .VerticesPtr = Vertices.Gpu, .IndicesPtr = Indices.Gpu};
 
@@ -105,6 +115,8 @@ int main()
     }
 
     leis::WaitIdle(Device);
+    leis::DestroyTextureDescriptorHeap(TextureHeap);
+    leis::DestroySamplerDescriptorHeap(SamplerHeap);
     leis::DestroyGpuHeap(&Heap);
     leis::DestroyPSO(Pipeline);
     leis::DestroyDevice(Device);
