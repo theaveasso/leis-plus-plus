@@ -201,12 +201,19 @@ void DestroySamplerDescriptorHeap(sampler_descriptor_heap *Heap);
 void WriteSamplerDescriptor(sampler_descriptor_heap *Heap, u32 Index, const sampler_desc *Desc);
 
 template<typename T>
-[[nodiscard]] gpu_cpu_range<T> Allocate(gpu_heap *Heap, u64 *Offset, u32 Count)
+[[nodiscard]] gpu_cpu_range<T> Allocate(gpu_cpu_range<u8> Range, u64 *Offset, u32 Count)
 {
     static_assert(std::is_trivially_copyable_v<T>);
     const u64 Start = (*Offset + alignof(T) - 1) & ~u64(alignof(T) - 1);
     *Offset = Start + u64(Count) * sizeof(T);
-    return {.Cpu = Heap->Range.Cpu ? (T *)(Heap->Range.Cpu + Start) : nullptr, .Gpu = (T *)(Heap->Range.Gpu + Start), .Count = Count};
+    assert(*Offset <= Range.Count);
+    return {.Cpu = Range.Cpu ? (T *)(Range.Cpu + Start) : nullptr, .Gpu = (T *)(Range.Gpu + Start), .Count = Count};
+}
+
+template<typename T>
+[[nodiscard]] gpu_cpu_range<T> Allocate(gpu_heap *Heap, u64 *Offset, u32 Count)
+{
+    return Allocate<T>(Heap->Range, Offset, Count);
 }
 
 [[nodiscard]] bool Acquire(device *Device);
