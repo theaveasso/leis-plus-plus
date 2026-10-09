@@ -145,6 +145,7 @@ VkFormat ToVk(format Format)
         case format::FORMAT_RGBA8_SRGB: return VK_FORMAT_R8G8B8A8_SRGB;
         case format::FORMAT_BGRA8_SRGB: return VK_FORMAT_B8G8R8A8_SRGB;
         case format::FORMAT_BGRA8_UNORM: return VK_FORMAT_B8G8R8A8_UNORM;
+        case format::FORMAT_RGBA16_FLOAT: return VK_FORMAT_R16G16B16A16_SFLOAT;
         case format::FORMAT_D32_FLOAT: return VK_FORMAT_D32_SFLOAT;
         case format::FORMAT_UNDEFINED: return VK_FORMAT_UNDEFINED;
     }
@@ -226,6 +227,7 @@ format FromVk(VkFormat Format)
         case VK_FORMAT_R8G8B8A8_SRGB: return format::FORMAT_RGBA8_SRGB;
         case VK_FORMAT_B8G8R8A8_UNORM: return format::FORMAT_BGRA8_UNORM;
         case VK_FORMAT_B8G8R8A8_SRGB: return format::FORMAT_BGRA8_SRGB;
+        case VK_FORMAT_R16G16B16A16_SFLOAT: return format::FORMAT_RGBA16_FLOAT;
         case VK_FORMAT_D32_SFLOAT: return format::FORMAT_D32_FLOAT;
         case VK_FORMAT_UNDEFINED: return format::FORMAT_UNDEFINED;
     }
