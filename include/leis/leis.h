@@ -14,6 +14,7 @@ namespace leis
 {
 struct device;
 struct pso;
+struct command_pool;
 struct command_buffer;
 struct timeline_semaphore;
 struct gpu_heap_owner;
@@ -183,6 +184,10 @@ void WaitIdle(device *Device);
 void GetSwapchainExtent(device *Device, int *Width, int *Height);
 format GetSwapchainFormat(device *Device);
 
+[[nodiscard]] command_pool *CreateCommandPool(device *Device);
+void DestroyCommandPool(command_pool *Pool);
+void ResetCommandPool(command_pool *Pool);
+
 [[nodiscard]] timeline_semaphore *CreateTimelineSemaphore(device *Device, u64 InitValue = 0);
 void DestroyTimelineSemaphore(timeline_semaphore *Semaphore);
 [[nodiscard]] u64 TimelineCompletedValue(const timeline_semaphore *Semaphore);
@@ -222,12 +227,12 @@ template<typename T>
     return Allocate<T>(Heap->Range, Offset, Count);
 }
 
-[[nodiscard]] bool Acquire(device *Device);
-void Submit(device *Device, const submit_desc *Desc);
-void SubmitAndPresent(device *Device, const submit_desc *Desc);
+[[nodiscard]] bool Acquire(command_buffer *Commands);
+void Submit(const submit_desc *Desc);
+void SubmitAndPresent(const submit_desc *Desc);
 
-[[nodiscard]] command_buffer *BeginCommands(device *Device);
-void WaitForCommands(command_buffer *Commands);
+[[nodiscard]] command_buffer *BeginCommands(command_pool *Pool);
+void EndCommands(command_buffer *Commands);
 
 void BeginRendering(command_buffer *Commands, const rendering_desc *Desc);
 void EndRendering(command_buffer *Commands);

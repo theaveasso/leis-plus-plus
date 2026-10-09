@@ -112,20 +112,29 @@ int main()
         }
     }
 
-    leis::command_buffer *Upload = leis::BeginCommands(Device);
+    leis::timeline_point Completion = {.Semaphore = leis::CreateTimelineSemaphore(Device)};
+    leis::command_pool *Pools[2] = {leis::CreateCommandPool(Device), leis::CreateCommandPool(Device)};
+
     const leis::texture_desc TextureDesc = {
         .Width = TEX_SIZE,
         .Height = TEX_SIZE,
         .Format = leis::format::FORMAT_BGRA8_UNORM,
         .Usage = leis::texture_usage::TEXTURE_USAGE_SAMPLED | leis::texture_usage::TEXTURE_USAGE_TRANSFER_DST,
     };
+    leis::command_buffer *Upload = leis::BeginCommands(Pools[0]);
     leis::texture *Texture = leis::CreateTexture(Upload, &TextureDesc);
     leis::CopyMemoryToTexture(Upload, &Heap, Pixels.Gpu, Texture);
     leis::Barrier(Upload);
+    leis::EndCommands(Upload);
+
+    Completion.Value++;
+    const leis::submit_desc UploadDesc = {.Commands = Upload, .Completion = Completion};
+    leis::Submit(&UploadDesc);
+
     leis::WriteTextureDescriptor(TextureHeap, 0, Texture);
+
     const leis::sampler_desc SamplerDesc = {};
     leis::WriteSamplerDescriptor(SamplerHeap, 0, &SamplerDesc);
-    leis::Submit(Upload);
 
     cube_root NearCube = {.MVP = glm::mat4x4(1.0f), .VerticesPtr = Vertices.Gpu, .IndicesPtr = Indices.Gpu};
     cube_root FarCube = {.MVP = glm::mat4x4(1.0f), .VerticesPtr = Vertices.Gpu, .IndicesPtr = Indices.Gpu};
@@ -138,15 +147,17 @@ int main()
     while(!leis::WindowShouldClose(Window))
     {
         leis::PumpEvents();
-        if(!leis::Acquire(Device)) continue;
+        if(Completion.Value >= 2) leis::WaitTimeline({.Semaphore = Completion.Semaphore, .Value = Completion.Value - 1});
+        leis::command_pool *Pool = Pools[Completion.Value % 2];
+        leis::ResetCommandPool(Pool);
+        leis::command_buffer *Cmd = leis::BeginCommands(Pool);
+        leis::SetTextureDescriptorHeap(Cmd, TextureHeap);
+        leis::SetSamplerDescriptorHeap(Cmd, SamplerHeap);
 
         int Width = 0, Height = 0;
         leis::GetSwapchainExtent(Device, &Width, &Height);
 
-        leis::command_buffer *Commands = leis::BeginCommands(Device);
-        leis::SetTextureDescriptorHeap(Commands, TextureHeap);
-        leis::SetSamplerDescriptorHeap(Commands, SamplerHeap);
-
+        if(!leis::Acquire(Cmd)) continue;
         if(!Depth || DepthWidth != Width || DepthHeight != Height)
         {
             leis::WaitIdle(Device);
@@ -157,18 +168,16 @@ int main()
                 .Format = leis::format::FORMAT_D32_FLOAT,
                 .Usage = leis::texture_usage::TEXTURE_USAGE_DEPTH_TARGET,
             };
-            Depth = leis::CreateTexture(Commands, &DepthDesc);
+            Depth = leis::CreateTexture(Cmd, &DepthDesc);
             DepthWidth = Width;
             DepthHeight = Height;
         }
-
         f32 Aspect = (f32)Width / (float)Height;
-
         const f64 Time = leis::GetTime();
-        mat4 NearModel = glm::rotate(mat4(1.0f), (f32)Time, -Axis);
-        mat4 FarModel = glm::translate(mat4(1.0f), float3(0.0f, -0.5f, -2.0f)) * glm::rotate(mat4(1.0f), (f32)Time, Axis);
-        mat4 View = glm::lookAt(float3(0, 0, 5), float3(0, 0, 0), float3(0, 1, 0));
-        mat4 Proj = glm::perspective(glm::radians(60.0f), Aspect, 0.1f, 100.0f);
+        float4x4 NearModel = glm::rotate(float4x4(1.0f), (f32)Time, -Axis);
+        float4x4 FarModel = glm::translate(float4x4(1.0f), float3(0.0f, -0.5f, -2.0f)) * glm::rotate(float4x4(1.0f), (f32)Time, Axis);
+        float4x4 View = glm::lookAt(float3(0, 0, 5), float3(0, 0, 0), float3(0, 1, 0));
+        float4x4 Proj = glm::perspective(glm::radians(60.0f), Aspect, 0.1f, 100.0f);
 
         NearCube.MVP = Proj * View * NearModel;
         FarCube.MVP = Proj * View * FarModel;
@@ -177,12 +186,16 @@ int main()
             .Colors = {{.Clear = {0.1f, 0.1f, 0.12f, 1.0f}}},
             .Depth = {.Target = Depth},
         };
-        leis::BeginRendering(Commands, &RenderingDesc);
-        leis::BindPSO(Commands, Pipeline);
-        leis::Draw(Commands, NearCube, std::size(CUBE_INDICES));
-        leis::Draw(Commands, FarCube, std::size(CUBE_INDICES));
-        leis::EndRendering(Commands);
-        leis::SubmitAndPresent(Commands);
+        leis::BeginRendering(Cmd, &RenderingDesc);
+        leis::BindPSO(Cmd, Pipeline);
+        leis::Draw(Cmd, NearCube, std::size(CUBE_INDICES));
+        leis::Draw(Cmd, FarCube, std::size(CUBE_INDICES));
+        leis::EndRendering(Cmd);
+        leis::EndCommands(Cmd);
+
+        Completion.Value++;
+        const leis::submit_desc SubmitDesc = {.Commands = Cmd, .Completion = Completion};
+        leis::SubmitAndPresent(&SubmitDesc);
     }
 
     leis::WaitIdle(Device);
@@ -190,6 +203,9 @@ int main()
     leis::DestroyTexture(Texture);
     leis::DestroyTextureDescriptorHeap(TextureHeap);
     leis::DestroySamplerDescriptorHeap(SamplerHeap);
+    leis::DestroyCommandPool(Pools[0]);
+    leis::DestroyCommandPool(Pools[1]);
+    leis::DestroyTimelineSemaphore(Completion.Semaphore);
     leis::DestroyGpuHeap(&Heap);
     leis::DestroyPSO(Pipeline);
     leis::DestroyDevice(Device);

@@ -7,7 +7,6 @@ namespace
 {
 
 constexpr u32 MAX_SWAPCHAIN_IMAGE = 8;
-constexpr u32 COMMAND_BUFFER_COUNT = 4;
 constexpr u32 MAX_TEXTURE_DESCRIPTORS = 16384;
 constexpr u32 MAX_SAMPLER_DESCRIPTORS = 16;
 

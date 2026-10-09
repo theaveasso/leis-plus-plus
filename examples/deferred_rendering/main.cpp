@@ -119,17 +119,24 @@ int main()
         }
     }
 
-    leis::command_buffer *Upload = leis::BeginCommands(Device);
+    leis::timeline_point Completion = {.Semaphore = leis::CreateTimelineSemaphore(Device)};
+    leis::command_pool *Pools[2] = {leis::CreateCommandPool(Device), leis::CreateCommandPool(Device)};
+
     const leis::texture_desc TextureDesc = {
         .Width = TEX_SIZE,
         .Height = TEX_SIZE,
         .Format = leis::format::FORMAT_BGRA8_UNORM,
         .Usage = leis::texture_usage::TEXTURE_USAGE_SAMPLED | leis::texture_usage::TEXTURE_USAGE_TRANSFER_DST,
     };
+    leis::command_buffer *Upload = leis::BeginCommands(Pools[0]);
     leis::texture *Texture = leis::CreateTexture(Upload, &TextureDesc);
     leis::CopyMemoryToTexture(Upload, &Heap, Pixels.Gpu, Texture);
     leis::Barrier(Upload);
-    leis::Submit(Upload);
+
+    Completion.Value++;
+    leis::EndCommands(Upload);
+    const leis::submit_desc UploadDesc = {.Commands = Upload, .Completion = Completion};
+    leis::Submit(&UploadDesc);
 
     leis::WriteTextureDescriptor(TextureHeap, 0, Texture);
 
@@ -154,12 +161,17 @@ int main()
     while(!leis::WindowShouldClose(Window))
     {
         leis::PumpEvents();
-        if(!leis::Acquire(Device)) continue;
+        if(Completion.Value >= 2) leis::WaitTimeline({.Semaphore = Completion.Semaphore, .Value = Completion.Value - 1});
+        leis::command_pool *Pool = Pools[Completion.Value % 2];
+        leis::ResetCommandPool(Pool);
+        leis::command_buffer *Cmd = leis::BeginCommands(Pool);
+        leis::SetTextureDescriptorHeap(Cmd, TextureHeap);
+        leis::SetSamplerDescriptorHeap(Cmd, SamplerHeap);
+
+        if(!leis::Acquire(Cmd)) continue;
 
         int Width = 0, Height = 0;
         leis::GetSwapchainExtent(Device, &Width, &Height);
-
-        leis::command_buffer *Commands = leis::BeginCommands(Device);
 
         if(!Albedo || !Normal || !Depth || RTWidth != Width || RTHeight != Height)
         {
@@ -173,21 +185,21 @@ int main()
                 .Format = leis::format::FORMAT_BGRA8_UNORM,
                 .Usage = leis::texture_usage::TEXTURE_USAGE_COLOR_TARGET | leis::texture_usage::TEXTURE_USAGE_SAMPLED,
             };
-            Albedo = leis::CreateTexture(Commands, &AlbedoDesc);
+            Albedo = leis::CreateTexture(Cmd, &AlbedoDesc);
             leis::texture_desc NormalDesc = {
                 .Width = (u32)Width,
                 .Height = (u32)Height,
                 .Format = leis::format::FORMAT_RGBA16_FLOAT,
                 .Usage = leis::texture_usage::TEXTURE_USAGE_COLOR_TARGET | leis::texture_usage::TEXTURE_USAGE_SAMPLED,
             };
-            Normal = leis::CreateTexture(Commands, &NormalDesc);
+            Normal = leis::CreateTexture(Cmd, &NormalDesc);
             leis::texture_desc DepthDesc = {
                 .Width = (u32)Width,
                 .Height = (u32)Height,
                 .Format = leis::format::FORMAT_D32_FLOAT,
                 .Usage = leis::texture_usage::TEXTURE_USAGE_DEPTH_TARGET | leis::texture_usage::TEXTURE_USAGE_SAMPLED,
             };
-            Depth = leis::CreateTexture(Commands, &DepthDesc);
+            Depth = leis::CreateTexture(Cmd, &DepthDesc);
 
             leis::WriteTextureDescriptor(TextureHeap, 1, Albedo);
             leis::WriteTextureDescriptor(TextureHeap, 2, Normal);
@@ -196,9 +208,6 @@ int main()
             RTWidth = Width;
             RTHeight = Height;
         }
-
-        leis::SetTextureDescriptorHeap(Commands, TextureHeap);
-        leis::SetSamplerDescriptorHeap(Commands, SamplerHeap);
 
         f32 Aspect = (f32)Width / (float)Height;
 
@@ -214,18 +223,21 @@ int main()
         LightRoot.ToLight = float3(cos(Time), 1.0f, sin(Time));
 
         const leis::rendering_desc GBufferPass = {.Colors = {{.Target = Albedo}, {.Target = Normal}}, .ColorCount = 2, .Depth = {.Target = Depth}};
-        leis::BeginRendering(Commands, &GBufferPass);
-        leis::BindPSO(Commands, DeferredPipelines.GBufferPipeline);
-        leis::Draw(Commands, CubeRoot, std::size(CUBE_INDICES), 2);
-        leis::EndRendering(Commands);
+        leis::BeginRendering(Cmd, &GBufferPass);
+        leis::BindPSO(Cmd, DeferredPipelines.GBufferPipeline);
+        leis::Draw(Cmd, CubeRoot, std::size(CUBE_INDICES), 2);
+        leis::EndRendering(Cmd);
 
         const leis::rendering_desc LightningPass = {};
-        leis::BeginRendering(Commands, &LightningPass);
-        leis::BindPSO(Commands, DeferredPipelines.LightingPipeline);
-        leis::Draw(Commands, LightRoot, 3);
-        leis::EndRendering(Commands);
+        leis::BeginRendering(Cmd, &LightningPass);
+        leis::BindPSO(Cmd, DeferredPipelines.LightingPipeline);
+        leis::Draw(Cmd, LightRoot, 3);
+        leis::EndRendering(Cmd);
+        leis::EndCommands(Cmd);
 
-        leis::SubmitAndPresent(Commands);
+        Completion.Value++;
+        const leis::submit_desc SubmitDesc = {.Commands = Cmd, .Completion = Completion};
+        leis::SubmitAndPresent(&SubmitDesc);
     }
 
     leis::WaitIdle(Device);
@@ -233,6 +245,9 @@ int main()
     leis::DestroyTexture(Normal);
     leis::DestroyTexture(Depth);
     leis::DestroyTexture(Texture);
+    leis::DestroyCommandPool(Pools[0]);
+    leis::DestroyCommandPool(Pools[1]);
+    leis::DestroyTimelineSemaphore(Completion.Semaphore);
     leis::DestroyTextureDescriptorHeap(TextureHeap);
     leis::DestroySamplerDescriptorHeap(SamplerHeap);
     leis::DestroyGpuHeap(&Heap);

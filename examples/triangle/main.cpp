@@ -33,21 +33,36 @@ int main()
         return EXIT_FAILURE;
     }
 
+    leis::timeline_point Completion = {.Semaphore = leis::CreateTimelineSemaphore(Device)};
+    leis::command_pool *Pools[2] = {leis::CreateCommandPool(Device), leis::CreateCommandPool(Device)};
+
     while(!leis::WindowShouldClose(Window))
     {
         leis::PumpEvents();
-        if(!leis::Acquire(Device)) continue;
-        leis::command_buffer *Cmd = leis::BeginCommands(Device);
+
+        if(Completion.Value >= 2) leis::WaitTimeline({Completion.Semaphore, Completion.Value - 1});
+        leis::command_pool *Pool = Pools[Completion.Value % 2];
+        leis::ResetCommandPool(Pool);
+
+        leis::command_buffer *Cmd = leis::BeginCommands(Pool);
+        if(!leis::Acquire(Cmd)) continue;
 
         const leis::rendering_desc RenderingDesc = {.Colors = {{.Clear = {0.1f, 0.1f, 0.12f, 1.0f}}}};
         leis::BeginRendering(Cmd, &RenderingDesc);
         leis::BindPSO(Cmd, Pipeline);
         leis::Draw(Cmd, nullptr, 3);
         leis::EndRendering(Cmd);
-        leis::SubmitAndPresent(Cmd);
+        leis::EndCommands(Cmd);
+
+        Completion.Value++;
+        const leis::submit_desc SubmitDesc = {.Commands = Cmd, .Completion = Completion};
+        leis::SubmitAndPresent(&SubmitDesc);
     }
 
     leis::WaitIdle(Device);
+    leis::DestroyCommandPool(Pools[0]);
+    leis::DestroyCommandPool(Pools[1]);
+    leis::DestroyTimelineSemaphore(Completion.Semaphore);
     leis::DestroyPSO(Pipeline);
     leis::DestroyDevice(Device);
     leis::CloseWindow(Window);
