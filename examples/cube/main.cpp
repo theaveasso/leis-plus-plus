@@ -73,8 +73,9 @@ int main()
     leis::graphics_pso_desc PipelineDesc = {
         .VertexSpv = leis::ReadSpv("cube.vert.spv"),
         .FragmentSpv = leis::ReadSpv("cube.frag.spv"),
-        .DepthFormat = leis::format::FORMAT_D32_FLOAT,
+        .ColorFormats = {leis::GetSwapchainFormat(Device)},
         .EnableDepthTest = true,
+        .DepthFormat = leis::format::FORMAT_D32_FLOAT,
     };
     leis::pso *Pipeline = leis::CreateGraphicsPSO(Device, &PipelineDesc);
     if(!Pipeline)
@@ -173,7 +174,7 @@ int main()
         FarCube.MVP = Proj * View * FarModel;
 
         const leis::rendering_desc RenderingDesc = {
-            .Color = {.Clear = {0.1f, 0.1f, 0.12f, 1.0f}},
+            .Colors = {{.Clear = {0.1f, 0.1f, 0.12f, 1.0f}}},
             .Depth = {.Target = Depth},
         };
         leis::BeginRendering(Commands, &RenderingDesc);

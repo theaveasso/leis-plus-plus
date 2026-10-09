@@ -20,7 +20,11 @@ int main()
         return EXIT_FAILURE;
     }
 
-    const leis::graphics_pso_desc PipelineDesc = {.VertexSpv = leis::ReadSpv("triangle.vert.spv"), .FragmentSpv = leis::ReadSpv("triangle.frag.spv")};
+    const leis::graphics_pso_desc PipelineDesc = {
+        .VertexSpv = leis::ReadSpv("triangle.vert.spv"),
+        .FragmentSpv = leis::ReadSpv("triangle.frag.spv"),
+        .ColorFormats = {leis::GetSwapchainFormat(Device)},
+    };
     leis::pso *Pipeline = leis::CreateGraphicsPSO(Device, &PipelineDesc);
     if(!Pipeline)
     {
@@ -35,7 +39,7 @@ int main()
         if(!leis::Acquire(Device)) continue;
         leis::command_buffer *Cmd = leis::BeginCommands(Device);
 
-        const leis::rendering_desc RenderingDesc = {.Color = {.Clear = {0.1f, 0.1f, 0.12f, 1.0f}}};
+        const leis::rendering_desc RenderingDesc = {.Colors = {{.Clear = {0.1f, 0.1f, 0.12f, 1.0f}}}};
         leis::BeginRendering(Cmd, &RenderingDesc);
         leis::BindPSO(Cmd, Pipeline);
         leis::Draw(Cmd, nullptr, 3);

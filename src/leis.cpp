@@ -376,17 +376,24 @@ pso *BuildGraphicsPipeline(device *Device, const graphics_pso_desc *Desc, VkShad
         .sampleShadingEnable = VK_FALSE,
     };
 
-    const VkPipelineColorBlendAttachmentState ColorBlendAttachment = {
-        .blendEnable = VK_FALSE,
-        .colorWriteMask = VK_COLOR_COMPONENT_R_BIT | VK_COLOR_COMPONENT_G_BIT | VK_COLOR_COMPONENT_B_BIT | VK_COLOR_COMPONENT_A_BIT,
-    };
+    VkFormat ColorFormats[MAX_COLOR_ATTACHMENTS];
+    VkPipelineColorBlendAttachmentState BlendStates[MAX_COLOR_ATTACHMENTS];
+    for(u32 Index = 0; Index < Desc->ColorCount; ++Index)
+    {
+        assert(Desc->ColorFormats[Index] != format::FORMAT_UNDEFINED);
+        ColorFormats[Index] = ToVk(Desc->ColorFormats[Index]);
+        BlendStates[Index] = {
+            .blendEnable = VK_FALSE,
+            .colorWriteMask = VK_COLOR_COMPONENT_R_BIT | VK_COLOR_COMPONENT_G_BIT | VK_COLOR_COMPONENT_B_BIT | VK_COLOR_COMPONENT_A_BIT,
+        };
+    }
 
     const VkPipelineColorBlendStateCreateInfo ColorBlendingInfo = {
         .sType = VK_STRUCTURE_TYPE_PIPELINE_COLOR_BLEND_STATE_CREATE_INFO,
         .logicOpEnable = VK_FALSE,
         .logicOp = VK_LOGIC_OP_COPY,
-        .attachmentCount = 1,
-        .pAttachments = &ColorBlendAttachment,
+        .attachmentCount = Desc->ColorCount,
+        .pAttachments = BlendStates,
         .blendConstants = {0.0f, 0.0f, 0.0f, 0.0f},
     };
 
@@ -399,8 +406,8 @@ pso *BuildGraphicsPipeline(device *Device, const graphics_pso_desc *Desc, VkShad
 
     const VkPipelineRenderingCreateInfo PipelineRenderingInfo = {
         .sType = VK_STRUCTURE_TYPE_PIPELINE_RENDERING_CREATE_INFO,
-        .colorAttachmentCount = 1,
-        .pColorAttachmentFormats = &Device->Swapchain.image_format,
+        .colorAttachmentCount = Desc->ColorCount,
+        .pColorAttachmentFormats = ColorFormats,
         .depthAttachmentFormat = ToVk(Desc->DepthFormat),
     };
 
@@ -915,6 +922,8 @@ void GetSwapchainExtent(device *Device, int *Width, int *Height)
     *Height = (int)Device->Swapchain.extent.height;
 }
 
+format GetSwapchainFormat(device *Device) { return Device->SwapchainFormat; }
+
 pso *CreateGraphicsPSO(device *Device, const graphics_pso_desc *Desc)
 {
     VkShaderModule VertexModule = CreateShaderModule(Device, Desc->VertexSpv);
@@ -1161,33 +1170,37 @@ void WaitForCommands(command_buffer *Commands)
 
 void BeginRendering(command_buffer *Commands, const rendering_desc *Desc)
 {
+    assert(Desc->ColorCount < MAX_COLOR_ATTACHMENTS || std::size(Desc->Colors) < MAX_COLOR_ATTACHMENTS);
     device *Device = Commands->State;
     const u32 ImageIndex = Device->ImageIndex;
 
-    const color_attachment &Color = Desc->Color;
-    const depth_attachment &Depth = Desc->Depth;
-
-    VkImageView ColorView = Color.Target ? Color.Target->View : Device->SwapchainViews[ImageIndex];
-    if(!Color.Target && !Device->SwapchainImageRendered)
+    VkRenderingAttachmentInfo ColorAttachments[MAX_COLOR_ATTACHMENTS];
+    for(u32 Index = 0; Index < Desc->ColorCount; ++Index)
     {
-        TransitionImage(Commands, Device->SwapchainImages[ImageIndex], VK_IMAGE_LAYOUT_UNDEFINED, VK_IMAGE_LAYOUT_GENERAL,
-            {
-                .aspectMask = AspectOf(Device->SwapchainFormat),
-                .levelCount = VK_REMAINING_MIP_LEVELS,
-                .layerCount = VK_REMAINING_ARRAY_LAYERS,
-            });
-        Device->SwapchainImageRendered = true;
+        const color_attachment &Color = Desc->Colors[Index];
+        VkImageView ColorView = Color.Target ? Color.Target->View : Device->SwapchainViews[ImageIndex];
+        if(!Color.Target && !Device->SwapchainImageRendered)
+        {
+            TransitionImage(Commands, Device->SwapchainImages[ImageIndex], VK_IMAGE_LAYOUT_UNDEFINED, VK_IMAGE_LAYOUT_GENERAL,
+                {
+                    .aspectMask = AspectOf(Device->SwapchainFormat),
+                    .levelCount = VK_REMAINING_MIP_LEVELS,
+                    .layerCount = VK_REMAINING_ARRAY_LAYERS,
+                });
+            Device->SwapchainImageRendered = true;
+        }
+
+        ColorAttachments[Index] = {
+            .sType = VK_STRUCTURE_TYPE_RENDERING_ATTACHMENT_INFO,
+            .imageView = ColorView,
+            .imageLayout = VK_IMAGE_LAYOUT_GENERAL,
+            .loadOp = ToVk(Color.Load),
+            .storeOp = ToVk(Color.Store),
+            .clearValue = {.color = {.float32 = {Color.Clear[0], Color.Clear[1], Color.Clear[2], Color.Clear[3]}}},
+        };
     }
 
-    const VkRenderingAttachmentInfo ColorAttachment = {
-        .sType = VK_STRUCTURE_TYPE_RENDERING_ATTACHMENT_INFO,
-        .imageView = ColorView,
-        .imageLayout = VK_IMAGE_LAYOUT_GENERAL,
-        .loadOp = ToVk(Color.Load),
-        .storeOp = ToVk(Color.Store),
-        .clearValue = {.color = {.float32 = {Color.Clear[0], Color.Clear[1], Color.Clear[2], Color.Clear[3]}}},
-    };
-
+    const depth_attachment &Depth = Desc->Depth;
     VkRenderingAttachmentInfo DepthAttachment = {.sType = VK_STRUCTURE_TYPE_RENDERING_ATTACHMENT_INFO};
     if(Desc->Depth.Target)
     {
@@ -1201,13 +1214,14 @@ void BeginRendering(command_buffer *Commands, const rendering_desc *Desc)
         };
     }
 
-    const VkExtent2D Extent = Color.Target ? VkExtent2D{.width = Color.Target->Width, .height = Color.Target->Height} : Device->Swapchain.extent;
+    const VkExtent2D Extent =
+        Desc->Colors[0].Target ? VkExtent2D{.width = Desc->Colors[0].Target->Width, .height = Desc->Colors[0].Target->Height} : Device->Swapchain.extent;
     const VkRenderingInfo RenderingInfo = {
         .sType = VK_STRUCTURE_TYPE_RENDERING_INFO,
         .renderArea = {.offset = {0, 0}, .extent = Extent},
         .layerCount = 1,
-        .colorAttachmentCount = 1,
-        .pColorAttachments = &ColorAttachment,
+        .colorAttachmentCount = Desc->ColorCount,
+        .pColorAttachments = ColorAttachments,
         .pDepthAttachment = &DepthAttachment,
     };
     Device->DispatchTable.cmdBeginRendering(Commands->Handle, &RenderingInfo);

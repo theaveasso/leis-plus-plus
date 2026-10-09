@@ -8,6 +8,7 @@
 #include "types.h"
 
 constexpr u32 MAX_ROOT_SIZE = 128;
+constexpr u32 MAX_COLOR_ATTACHMENTS = 8;
 
 namespace leis
 {
@@ -21,6 +22,8 @@ struct sampler_descriptor_heap;
 
 enum class format : u8
 {
+    FORMAT_UNDEFINED,
+
     FORMAT_RGBA8_UNORM,
     FORMAT_RGBA8_SRGB,
 
@@ -28,8 +31,6 @@ enum class format : u8
     FORMAT_BGRA8_SRGB,
 
     FORMAT_D32_FLOAT,
-
-    FORMAT_UNDEFINED,
 };
 
 enum texture_usage : u32
@@ -93,8 +94,10 @@ struct graphics_pso_desc
 {
     std::vector<u32> VertexSpv;
     std::vector<u32> FragmentSpv;
-    format DepthFormat = format::FORMAT_UNDEFINED;
+    format ColorFormats[MAX_COLOR_ATTACHMENTS] = {};
+    u32 ColorCount = 1;
     bool EnableDepthTest = false;
+    format DepthFormat = format::FORMAT_UNDEFINED;
 };
 
 struct compute_pso_desc
@@ -153,7 +156,8 @@ struct depth_attachment
 
 struct rendering_desc
 {
-    color_attachment Color = {};
+    color_attachment Colors[MAX_COLOR_ATTACHMENTS] = {};
+    u32 ColorCount = 1;
     depth_attachment Depth = {};
 };
 
@@ -162,6 +166,7 @@ void DestroyDevice(device *Device);
 void WaitIdle(device *Device);
 
 void GetSwapchainExtent(device *Device, int *Width, int *Height);
+format GetSwapchainFormat(device *Device);
 
 [[nodiscard]] pso *CreateGraphicsPSO(device *Device, const graphics_pso_desc *Desc);
 [[nodiscard]] pso *CreateComputePSO(device *Device, const compute_pso_desc *Desc);
