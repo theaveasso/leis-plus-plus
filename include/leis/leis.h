@@ -181,8 +181,6 @@ void WriteTextureDescriptor(texture_descriptor_heap *Heap, u32 Index, const text
 void DestroySamplerDescriptorHeap(sampler_descriptor_heap *Heap);
 void WriteSamplerDescriptor(sampler_descriptor_heap *Heap, u32 Index, const sampler_desc *Desc);
 
-void CopyMemoryToTexture(command_buffer *Commands, const gpu_heap *Heap, const void *SrcGpu, texture *Dst);
-
 template<typename T>
 [[nodiscard]] gpu_cpu_range<T> Allocate(gpu_heap *Heap, u64 *Offset, u32 Count)
 {
@@ -205,6 +203,8 @@ void BindPSO(command_buffer *Commands, const pso *PSO);
 void Draw(command_buffer *Commands, const void *Root, u32 RootSize, u32 VertexCount, u32 InstanceCount = 1, u32 FirstVertex = 0, u32 FirstInstance = 0);
 void Dispatch(command_buffer *Commands, const void *Root, u32 RootSize, u32 GroupCountX, u32 GroupCountY = 1, u32 GroupCountZ = 1);
 void Barrier(command_buffer *Commands);
+
+void CopyMemoryToTexture(command_buffer *Commands, const gpu_heap *Heap, const void *SrcGpu, texture *Dst);
 
 void SetTextureDescriptorHeap(command_buffer *Commands, texture_descriptor_heap *Heap);
 void SetSamplerDescriptorHeap(command_buffer *Commands, sampler_descriptor_heap *Heap);

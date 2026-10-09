@@ -319,7 +319,7 @@ pso *BuildComputePipeline(device *Device, VkShaderModule ComputeModule)
 
 pso *BuildGraphicsPipeline(device *Device, const graphics_pso_desc *Desc, VkShaderModule VertexModule, VkShaderModule FragmentModule)
 {
-    assert(Desc->EnableDepthTest && Desc->DepthFormat == format::FORMAT_UNDEFINED);
+    assert(!Desc->EnableDepthTest || Desc->DepthFormat != format::FORMAT_UNDEFINED);
     const VkPipelineShaderStageCreateInfo ShaderStagesInfo[2] = {
         {
             .sType = VK_STRUCTURE_TYPE_PIPELINE_SHADER_STAGE_CREATE_INFO,
@@ -1092,7 +1092,12 @@ sampler_descriptor_heap *CreateSamplerDescriptorHeap(device *Device, u32 Capacit
 void DestroySamplerDescriptorHeap(sampler_descriptor_heap *Heap)
 {
     if(!Heap) return;
-    Heap->State->DispatchTable.destroyDescriptorPool(Heap->Pool, nullptr);
+    vkb::DispatchTable &Fn = Heap->State->DispatchTable;
+    Fn.destroyDescriptorPool(Heap->Pool, nullptr);
+    for(u32 Index = 0; Index < MAX_SAMPLER_DESCRIPTORS; ++Index)
+    {
+        Fn.destroySampler(Heap->Samplers[Index], nullptr);
+    }
     delete Heap;
 }
 
@@ -1255,6 +1260,34 @@ void Barrier(command_buffer *Commands)
         .pMemoryBarriers = &Barrier,
     };
     Commands->State->DispatchTable.cmdPipelineBarrier2(Commands->Handle, &DependencyInfo);
+}
+
+void CopyMemoryToTexture(command_buffer *Commands, const gpu_heap *Heap, const void *SrcGpu, texture *Dst)
+{
+    const umm Start = (umm)Heap->Range.Gpu;
+    const umm Address = (umm)SrcGpu;
+    const u64 Offset = Address - Start;
+    const u64 ByteCount = (u64)Dst->Width * Dst->Height * 4;
+    assert(Address >= Start && Offset + ByteCount <= Heap->Range.Count);
+
+    const VkBufferImageCopy2 Region = {
+        .sType = VK_STRUCTURE_TYPE_BUFFER_IMAGE_COPY_2,
+        .bufferOffset = (VkDeviceSize)Offset,
+        .bufferRowLength = 0,
+        .bufferImageHeight = 0,
+        .imageSubresource = {.aspectMask = AspectOf(Dst->Format), .mipLevel = 0, .layerCount = 1},
+        .imageExtent = {.width = Dst->Width, .height = Dst->Height, .depth = 1},
+    };
+    const VkCopyBufferToImageInfo2 Info = {
+        .sType = VK_STRUCTURE_TYPE_COPY_BUFFER_TO_IMAGE_INFO_2,
+        .srcBuffer = Heap->Owner->Backing.Handle,
+        .dstImage = Dst->Image,
+        .dstImageLayout = VK_IMAGE_LAYOUT_GENERAL,
+        .regionCount = 1,
+        .pRegions = &Region,
+    };
+    vkb::DispatchTable &Fn = Commands->State->DispatchTable;
+    Fn.cmdCopyBufferToImage2(Commands->Handle, &Info);
 }
 
 void SetTextureDescriptorHeap(command_buffer *Commands, texture_descriptor_heap *Heap)
