@@ -12,12 +12,24 @@
 
 namespace leis
 {
+void AssertVK(VkResult Result)
+{
+    assert(Result == VK_SUCCESS && "leis: unexpected Vulkan failed");
+    (void)Result;
+}
+
 struct command_buffer
 {
     device *State = nullptr;
     VkCommandPool Pool = VK_NULL_HANDLE;
     VkCommandBuffer Handle = VK_NULL_HANDLE;
     u64 RetireValue = 0;
+};
+
+struct timeline_semaphore
+{
+    device *State = nullptr;
+    VkSemaphore Handle = VK_NULL_HANDLE;
 };
 
 struct present_context
@@ -925,6 +937,57 @@ void GetSwapchainExtent(device *Device, int *Width, int *Height)
 }
 
 format GetSwapchainFormat(device *Device) { return Device->SwapchainFormat; }
+
+timeline_semaphore *CreateTimelineSemaphore(device *Device, u64 InitialValue)
+{
+    timeline_semaphore *Semaphore = new timeline_semaphore{.State = Device};
+    const VkSemaphoreTypeCreateInfo TypeInfo = {
+        .sType = VK_STRUCTURE_TYPE_SEMAPHORE_TYPE_CREATE_INFO_KHR,
+        .semaphoreType = VK_SEMAPHORE_TYPE_TIMELINE,
+        .initialValue = InitialValue,
+    };
+    const VkSemaphoreCreateInfo Info = {
+        .sType = VK_STRUCTURE_TYPE_SEMAPHORE_CREATE_INFO,
+        .pNext = &TypeInfo,
+    };
+    if(const VkResult Ret = Device->DispatchTable.createSemaphore(&Info, nullptr, &Semaphore->Handle); Ret != VK_SUCCESS)
+    {
+        fprintf(stderr, "CreateTimelineSemaphore createSemaphore failed %s\n", ToString(Ret));
+        DestroyTimelineSemaphore(Semaphore);
+        return nullptr;
+    }
+    return Semaphore;
+}
+
+void DestroyTimelineSemaphore(timeline_semaphore *Semaphore)
+{
+    if(!Semaphore) return;
+    vkb::DispatchTable &Fn = Semaphore->State->DispatchTable;
+    Fn.destroySemaphore(Semaphore->Handle, nullptr);
+    delete Semaphore;
+}
+
+[[nodiscard]] u64 TimelineCompletedValue(const timeline_semaphore *Semaphore)
+{
+    assert(Semaphore && Semaphore->State && Semaphore->Handle);
+    u64 Value = 0;
+    Semaphore->State->DispatchTable.getSemaphoreCounterValue(Semaphore->Handle, &Value);
+    return Value;
+}
+
+void WaitTimeline(timeline_point Point)
+{
+    timeline_semaphore *Semaphore = Point.Semaphore;
+    assert(Semaphore && Semaphore->State && Semaphore->Handle);
+
+    const VkSemaphoreWaitInfo WaitInfo = {
+        .sType = VK_STRUCTURE_TYPE_SEMAPHORE_WAIT_INFO,
+        .semaphoreCount = 1,
+        .pSemaphores = &Semaphore->Handle,
+        .pValues = &Point.Value,
+    };
+    AssertVK(Semaphore->State->DispatchTable.waitSemaphores(&WaitInfo, ~0ull));
+}
 
 pso *CreateGraphicsPSO(device *Device, const graphics_pso_desc *Desc)
 {

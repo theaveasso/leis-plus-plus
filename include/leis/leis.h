@@ -15,6 +15,7 @@ namespace leis
 struct device;
 struct pso;
 struct command_buffer;
+struct timeline_semaphore;
 struct gpu_heap_owner;
 struct texture;
 struct texture_descriptor_heap;
@@ -90,6 +91,12 @@ struct device_desc
 #else
     bool EnableValidation = true;
 #endif
+};
+
+struct timeline_point
+{
+    timeline_semaphore *Semaphore = nullptr;
+    u64 Value = 0;
 };
 
 struct graphics_pso_desc
@@ -169,6 +176,11 @@ void WaitIdle(device *Device);
 
 void GetSwapchainExtent(device *Device, int *Width, int *Height);
 format GetSwapchainFormat(device *Device);
+
+[[nodiscard]] timeline_semaphore *CreateTimelineSemaphore(device *Device, u64 InitValue = 0);
+void DestroyTimelineSemaphore(timeline_semaphore *Semaphore);
+[[nodiscard]] u64 TimelineCompletedValue(const timeline_semaphore *Semaphore);
+void WaitTimeline(timeline_point Point);
 
 [[nodiscard]] pso *CreateGraphicsPSO(device *Device, const graphics_pso_desc *Desc);
 [[nodiscard]] pso *CreateComputePSO(device *Device, const compute_pso_desc *Desc);

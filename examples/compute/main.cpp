@@ -51,6 +51,11 @@ int main()
 
     for(u32 Index = 0; Index < 36; ++Index) printf("Number: %d\n", Numbers.Cpu[Index]);
 
+    leis::timeline_semaphore *Check = leis::CreateTimelineSemaphore(Device, 5);
+    printf("timeline completed: %llu (expect 5)\n", leis::TimelineCompletedValue(Check));
+    leis::WaitTimeline({Check, 5}); // must return immediately
+    leis::DestroyTimelineSemaphore(Check);
+
     leis::WaitIdle(Device);
     leis::DestroyGpuHeap(&Heap);
     leis::DestroyPSO(Pipeline);
