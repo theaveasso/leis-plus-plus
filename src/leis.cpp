@@ -1170,7 +1170,7 @@ void WaitForCommands(command_buffer *Commands)
 
 void BeginRendering(command_buffer *Commands, const rendering_desc *Desc)
 {
-    assert(Desc->ColorCount < MAX_COLOR_ATTACHMENTS || std::size(Desc->Colors) < MAX_COLOR_ATTACHMENTS);
+    assert(Desc->ColorCount <= MAX_COLOR_ATTACHMENTS);
     device *Device = Commands->State;
     const u32 ImageIndex = Device->ImageIndex;
 
