@@ -99,6 +99,12 @@ struct timeline_point
     u64 Value = 0;
 };
 
+struct submit_desc
+{
+    command_buffer *Commands = nullptr;
+    timeline_point Completion = {};
+};
+
 struct graphics_pso_desc
 {
     std::vector<u32> VertexSpv;
@@ -217,8 +223,8 @@ template<typename T>
 }
 
 [[nodiscard]] bool Acquire(device *Device);
-void Submit(command_buffer *Commands);
-void SubmitAndPresent(command_buffer *Commands);
+void Submit(device *Device, const submit_desc *Desc);
+void SubmitAndPresent(device *Device, const submit_desc *Desc);
 
 [[nodiscard]] command_buffer *BeginCommands(device *Device);
 void WaitForCommands(command_buffer *Commands);

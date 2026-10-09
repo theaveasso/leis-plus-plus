@@ -651,33 +651,42 @@ bool CreateBindlessPoolAndSet(
     return true;
 }
 
-void SubmitCommands(command_buffer *Commands, VkSemaphore Wait, VkSemaphore Signal)
+void SubmitCommands(command_buffer *Command, const submit_desc *Desc, VkSemaphore Wait, VkSemaphore Signal)
 {
-    device *Device = Commands->State;
-    Device->DispatchTable.endCommandBuffer(Commands->Handle);
+    device *Device = Command->State;
+    vkb::DispatchTable &Fn = Device->DispatchTable;
 
-    Commands->RetireValue = ++Device->RetirementValue;
+    timeline_point Completion = Desc->Completion;
+    assert(Completion.Semaphore);
 
+    Fn.endCommandBuffer(Command->Handle);
     const VkCommandBufferSubmitInfo CmdInfo = {
         .sType = VK_STRUCTURE_TYPE_COMMAND_BUFFER_SUBMIT_INFO,
-        .commandBuffer = Commands->Handle,
+        .commandBuffer = Command->Handle,
     };
-    Device->ActiveCommandBuffer = 0;
 
     VkSemaphoreSubmitInfo WaitInfo = {};
     if(Wait != VK_NULL_HANDLE)
+    {
         WaitInfo = {
             .sType = VK_STRUCTURE_TYPE_SEMAPHORE_SUBMIT_INFO,
             .semaphore = Wait,
             .stageMask = VK_PIPELINE_STAGE_2_ALL_COMMANDS_BIT,
         };
+    }
 
     u32 SignalCount = 0;
-    VkSemaphoreSubmitInfo SignalInfo[2];
+    VkSemaphoreSubmitInfo SignalInfo[3];
     SignalInfo[SignalCount++] = {
         .sType = VK_STRUCTURE_TYPE_SEMAPHORE_SUBMIT_INFO,
         .semaphore = Device->Retirement,
         .value = Device->RetirementValue,
+        .stageMask = VK_PIPELINE_STAGE_2_ALL_COMMANDS_BIT,
+    };
+    SignalInfo[SignalCount++] = {
+        .sType = VK_STRUCTURE_TYPE_SEMAPHORE_SUBMIT_INFO,
+        .semaphore = Completion.Semaphore->Handle,
+        .value = Completion.Value,
         .stageMask = VK_PIPELINE_STAGE_2_ALL_COMMANDS_BIT,
     };
     if(Signal != VK_NULL_HANDLE)
@@ -1422,11 +1431,11 @@ bool Acquire(device *Device)
     return true;
 }
 
-void Submit(command_buffer *Commands) { SubmitCommands(Commands, VK_NULL_HANDLE, VK_NULL_HANDLE); }
+void Submit(device *Device, const submit_desc *Desc) { SubmitCommands(Desc->Commands, Desc, VK_NULL_HANDLE, VK_NULL_HANDLE); }
 
-void SubmitAndPresent(command_buffer *Commands)
+void SubmitAndPresent(device *Device, const submit_desc *Desc)
 {
-    device *Device = Commands->State;
+    command_buffer *Commands = Desc->Commands;
     vkb::Swapchain &Swapchain = Device->Swapchain;
     present_context &Ctx = Device->PresentContexts[Device->NextPresentContext];
 
@@ -1441,7 +1450,7 @@ void SubmitAndPresent(command_buffer *Commands)
         });
 
     Device->DispatchTable.resetFences(1, &Ctx.Presented);
-    SubmitCommands(Commands, Ctx.Acquired, Ctx.Rendered);
+    SubmitCommands(Commands, Desc, Ctx.Acquired, Ctx.Rendered);
     const VkSwapchainPresentFenceInfoKHR PresentFenceInfo = {
         .sType = VK_STRUCTURE_TYPE_SWAPCHAIN_PRESENT_FENCE_INFO_KHR,
         .swapchainCount = 1,
