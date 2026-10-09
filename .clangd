@@ -1,7 +1,7 @@
 CompileFlags:
   CompilationDatabase: build/debug
   Add:
-    -W4
+    - -Wno-missing-field-initializers
 
 Index:
   Background: Build
@@ -9,5 +9,5 @@ Index:
 Diagnostics:
   ClangTidy:
     Add:
-      bugprone-*
-      performance-*
+      - bugprone-*
+      - performance-*

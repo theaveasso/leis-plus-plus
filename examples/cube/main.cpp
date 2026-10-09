@@ -55,6 +55,7 @@ int main()
     leis::graphics_pso_desc PipelineDesc = {
         .VertexSpv = leis::ReadSpv("cube.vert.spv"),
         .FragmentSpv = leis::ReadSpv("cube.frag.spv"),
+        .DepthFormat = leis::format::FORMAT_D32_FLOAT,
         .EnableDepthTest = true,
     };
     leis::pso *Pipeline = leis::CreateGraphicsPSO(Device, &PipelineDesc);
@@ -87,34 +88,58 @@ int main()
 
     float3 Axis = {0, 1, 0};
 
+    leis::texture *Depth = nullptr;
+    int DepthWidth = 0, DepthHeight = 0;
+
     while(!leis::WindowShouldClose(Window))
     {
+        leis::PumpEvents();
+        if(!leis::Acquire(Device)) continue;
+
         int Width = 0, Height = 0;
         leis::GetSwapchainExtent(Device, &Width, &Height);
-        f32 Aspect = (f32)Width / Height;
+
+        leis::command_buffer *Commands = leis::BeginCommands(Device);
+        if(!Depth || DepthWidth != Width || DepthHeight != Height)
+        {
+            leis::WaitIdle(Device);
+            leis::DestroyTexture(Depth);
+            leis::texture_desc DepthDesc = {
+                .Width = (u32)Width,
+                .Height = (u32)Height,
+                .Format = leis::format::FORMAT_D32_FLOAT,
+                .Usage = leis::texture_usage::TEXTURE_USAGE_DEPTH_TARGET,
+            };
+            Depth = leis::CreateTexture(Commands, &DepthDesc);
+            DepthWidth = Width;
+            DepthHeight = Height;
+        }
+
+        f32 Aspect = (f32)Width / (float)Height;
 
         const f64 Time = leis::GetTime();
         mat4 NearModel = glm::rotate(mat4(1.0f), (f32)Time, -Axis);
         mat4 FarModel = glm::translate(mat4(1.0f), float3(0.0f, -0.5f, -2.0f)) * glm::rotate(mat4(1.0f), (f32)Time, Axis);
         mat4 View = glm::lookAt(float3(0, 0, 5), float3(0, 0, 0), float3(0, 1, 0));
         mat4 Proj = glm::perspective(glm::radians(60.0f), Aspect, 0.1f, 100.0f);
-        Proj[1][1] *= 1.0f;
 
         NearCube.MVP = Proj * View * NearModel;
         FarCube.MVP = Proj * View * FarModel;
 
-        if(!leis::Acquire(Device)) continue;
-        leis::command_buffer *Commands = leis::BeginCommands(Device);
-        leis::BeginRendering(Commands);
+        const leis::rendering_desc RenderingDesc = {
+            .Color = {.Clear = {0.1f, 0.1f, 0.12f, 1.0f}},
+            .Depth = {.Target = Depth},
+        };
+        leis::BeginRendering(Commands, &RenderingDesc);
         leis::BindPSO(Commands, Pipeline);
         leis::Draw(Commands, NearCube, 36);
         leis::Draw(Commands, FarCube, 36);
         leis::EndRendering(Commands);
         leis::SubmitAndPresent(Commands);
-        leis::PumpEvents();
     }
 
     leis::WaitIdle(Device);
+    leis::DestroyTexture(Depth);
     leis::DestroyTextureDescriptorHeap(TextureHeap);
     leis::DestroySamplerDescriptorHeap(SamplerHeap);
     leis::DestroyGpuHeap(&Heap);

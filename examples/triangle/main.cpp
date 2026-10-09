@@ -31,14 +31,16 @@ int main()
 
     while(!leis::WindowShouldClose(Window))
     {
+        leis::PumpEvents();
         if(!leis::Acquire(Device)) continue;
         leis::command_buffer *Cmd = leis::BeginCommands(Device);
-        leis::BeginRendering(Cmd);
+
+        const leis::rendering_desc RenderingDesc = {.Color = {.Clear = {0.1f, 0.1f, 0.12f, 1.0f}}};
+        leis::BeginRendering(Cmd, &RenderingDesc);
         leis::BindPSO(Cmd, Pipeline);
         leis::Draw(Cmd, nullptr, 3);
         leis::EndRendering(Cmd);
         leis::SubmitAndPresent(Cmd);
-        leis::PumpEvents();
     }
 
     leis::WaitIdle(Device);

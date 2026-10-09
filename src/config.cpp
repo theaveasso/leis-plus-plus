@@ -51,4 +51,9 @@ constexpr VkPhysicalDeviceSwapchainMaintenance1FeaturesKHR REQUIRED_SWAPCHAIN_MA
     .swapchainMaintenance1 = VK_TRUE,
 };
 
+constexpr VkPhysicalDeviceUnifiedImageLayoutsFeaturesKHR DESIRED_UNIFIED_IMAGE_LAYOUTS = {
+    .sType = VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_UNIFIED_IMAGE_LAYOUTS_FEATURES_KHR,
+    .unifiedImageLayouts = VK_TRUE, // allow a simpler layout, reducing the need to transition between certain specialized layouts.
+};
+
 } // namespace

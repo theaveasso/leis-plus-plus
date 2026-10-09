@@ -63,12 +63,25 @@ enum class address_mode : u8
     ADDRESS_MODE_CLAMP_TO_EDGE,
 };
 
+enum class load_op : u8
+{
+    LOAD_OP_LOAD,
+    LOAD_OP_CLEAR,
+    LOAD_OP_DONT_CARE,
+};
+
+enum class store_op : u8
+{
+    STORE_OP_STORE,
+    STORE_OP_DONT_CARE,
+};
+
 struct device_desc
 {
     native_window Window = {};
     const char *ApplicationName = "Leis";
     u32 DesiredSwapchainImageCount = 3;
-    format DesiredSwapchainFormat = format::FORMAT_BGRA8_SRGB;
+    format DesiredSwapchainFormat = format::FORMAT_BGRA8_UNORM;
 #if defined(NDEBUG)
     bool EnableValidation = false;
 #else
@@ -80,7 +93,8 @@ struct graphics_pso_desc
 {
     std::vector<u32> VertexSpv;
     std::vector<u32> FragmentSpv;
-    bool EnableDepthTest = true;
+    format DepthFormat = format::FORMAT_UNDEFINED;
+    bool EnableDepthTest = false;
 };
 
 struct compute_pso_desc
@@ -121,6 +135,28 @@ struct gpu_heap
     gpu_heap_owner *Owner = nullptr;
 };
 
+struct color_attachment
+{
+    texture *Target = nullptr;
+    load_op Load = load_op::LOAD_OP_CLEAR;
+    store_op Store = store_op::STORE_OP_STORE;
+    f32 Clear[4] = {0.0f, 0.0f, 0.0f, 1.0f};
+};
+
+struct depth_attachment
+{
+    texture *Target = nullptr;
+    load_op Load = load_op::LOAD_OP_CLEAR;
+    store_op Store = store_op::STORE_OP_STORE;
+    f32 Clear = 1.0f;
+};
+
+struct rendering_desc
+{
+    color_attachment Color = {};
+    depth_attachment Depth = {};
+};
+
 [[nodiscard]] device *InitDevice(const device_desc *Desc);
 void DestroyDevice(device *Device);
 void WaitIdle(device *Device);
@@ -134,7 +170,7 @@ void DestroyPSO(pso *PSO);
 [[nodiscard]] gpu_heap CreateGpuHeap(device *Device, u64 Size);
 void DestroyGpuHeap(gpu_heap *Heap);
 
-[[nodiscard]] texture *CreateTexture(device *Device, command_buffer *Commands, const texture_desc *Desc);
+[[nodiscard]] texture *CreateTexture(command_buffer *Commands, const texture_desc *Desc);
 void DestroyTexture(texture *Texture);
 
 [[nodiscard]] texture_descriptor_heap *CreateTextureDescriptorHeap(device *Device, u32 Capacity);
@@ -163,7 +199,7 @@ void SubmitAndPresent(command_buffer *Commands);
 [[nodiscard]] command_buffer *BeginCommands(device *Device);
 void WaitForCommands(command_buffer *Commands);
 
-void BeginRendering(command_buffer *Commands);
+void BeginRendering(command_buffer *Commands, const rendering_desc *Desc);
 void EndRendering(command_buffer *Commands);
 void BindPSO(command_buffer *Commands, const pso *PSO);
 void Draw(command_buffer *Commands, const void *Root, u32 RootSize, u32 VertexCount, u32 InstanceCount = 1, u32 FirstVertex = 0, u32 FirstInstance = 0);
