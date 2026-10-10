@@ -1239,9 +1239,13 @@ command_buffer *BeginCommands(command_pool *Pool)
         };
         AssertVK(Fn.allocateCommandBuffers(&AllocateInfo, &Commands->Handle));
         if(Pool->Last)
+        {
             Pool->Last->Next = Commands;
+        }
         else
+        {
             Pool->First = Commands;
+        }
         Pool->Last = Commands;
     }
 

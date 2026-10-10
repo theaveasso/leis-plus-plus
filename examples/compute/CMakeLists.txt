@@ -1,5 +1,6 @@
-add_executable(compute main.cpp)
+add_executable(compute compute_shared.h main.cpp)
 
-target_link_libraries(compute PRIVATE leis::leis leis::window)
-leis_add_shader(compute compute.slang compute)
+target_link_libraries(compute PRIVATE leis::leis leis::window glm::glm)
+target_compile_definitions(compute PRIVATE GLM_FORCE_DEPTH_ZERO_TO_ONE)
+leis_add_shader(compute compute.slang compute vertex fragment)
 leis_target_options(compute)
