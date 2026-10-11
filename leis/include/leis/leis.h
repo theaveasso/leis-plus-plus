@@ -181,8 +181,8 @@ struct rendering_desc
 void DestroyDevice(device *Device);
 void WaitIdle(device *Device);
 
-void GetSwapchainExtent(device *Device, int *Width, int *Height);
-format GetSwapchainFormat(device *Device);
+void GetSwapchainExtent(const device *Device, int *Width, int *Height);
+format GetSwapchainFormat(const device *Device);
 
 [[nodiscard]] command_pool *CreateCommandPool(device *Device);
 void DestroyCommandPool(command_pool *Pool);
@@ -245,8 +245,8 @@ void Barrier(command_buffer *Commands);
 
 void CopyMemoryToTexture(command_buffer *Commands, const gpu_heap *Heap, const void *SrcGpu, texture *Dst);
 
-void SetTextureDescriptorHeap(command_buffer *Commands, texture_descriptor_heap *Heap);
-void SetSamplerDescriptorHeap(command_buffer *Commands, sampler_descriptor_heap *Heap);
+void SetTextureDescriptorHeap(command_buffer *Commands, const texture_descriptor_heap *Heap);
+void SetSamplerDescriptorHeap(command_buffer *Commands, const sampler_descriptor_heap *Heap);
 
 template<typename T>
 void Draw(command_buffer *Commands, const T &Root, u32 VertexCount, u32 InstanceCount = 1, u32 FirstVertex = 0, u32 FirstInstance = 0)

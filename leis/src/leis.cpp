@@ -1,25 +1,17 @@
 #include "leis/leis.h"
 
-#include <VkBootstrapDispatch.h>
 #include <cassert>
 #include <cstdio>
 #include <vector>
-#include <vulkan/vulkan_core.h>
 
 // clang-format off
 #define VK_USE_PLATFORM_WIN32_KHR
-#include "config.cpp"
+#include "config.h"
 #include <VkBootstrap.h>
 // clang-format on
 
 namespace leis
 {
-void AssertVK(VkResult Result)
-{
-    assert(Result == VK_SUCCESS && "leis: unexpected Vulkan failed");
-    (void)Result;
-}
-
 struct command_pool
 {
     device *State = nullptr;
@@ -108,10 +100,10 @@ struct device
     VkPipelineLayout PipelineLayout = VK_NULL_HANDLE;
 
     device() = default;
-    device(device &device) = delete;
-    device &operator=(device &other) = delete;
-    device(device &&other) = delete;
-    device &operator=(device &&other) = delete;
+    device(const device &) = delete;
+    device &operator=(const device &) = delete;
+    device(device &&) = delete;
+    device &operator=(device &&) = delete;
     ~device();
 };
 
@@ -148,7 +140,7 @@ struct image_barrier
     VkImageLayout NewLayout;
 };
 
-static constexpr image_barrier IMAGE_BARRIER_TEXTURE_INIT = {
+constexpr image_barrier IMAGE_BARRIER_TEXTURE_INIT = {
     .SrcStage = VK_PIPELINE_STAGE_2_NONE,
     .SrcAccess = VK_ACCESS_2_NONE,
     .DstStage = VK_PIPELINE_STAGE_2_ALL_COMMANDS_BIT,
@@ -156,7 +148,7 @@ static constexpr image_barrier IMAGE_BARRIER_TEXTURE_INIT = {
     .OldLayout = VK_IMAGE_LAYOUT_UNDEFINED,
     .NewLayout = VK_IMAGE_LAYOUT_GENERAL,
 };
-static constexpr image_barrier IMAGE_BARRIER_SWAPCHAIN_TO_RENDER = {
+constexpr image_barrier IMAGE_BARRIER_SWAPCHAIN_TO_RENDER = {
     .SrcStage = VK_PIPELINE_STAGE_2_COLOR_ATTACHMENT_OUTPUT_BIT,
     .SrcAccess = VK_ACCESS_2_NONE,
     .DstStage = VK_PIPELINE_STAGE_2_COLOR_ATTACHMENT_OUTPUT_BIT,
@@ -164,7 +156,7 @@ static constexpr image_barrier IMAGE_BARRIER_SWAPCHAIN_TO_RENDER = {
     .OldLayout = VK_IMAGE_LAYOUT_UNDEFINED,
     .NewLayout = VK_IMAGE_LAYOUT_GENERAL,
 };
-static constexpr image_barrier IMAGE_BARRIER_SWAPCHAIN_TO_PRESENT = {
+constexpr image_barrier IMAGE_BARRIER_SWAPCHAIN_TO_PRESENT = {
     .SrcStage = VK_PIPELINE_STAGE_2_COLOR_ATTACHMENT_OUTPUT_BIT,
     .SrcAccess = VK_ACCESS_2_COLOR_ATTACHMENT_WRITE_BIT,
     .DstStage = VK_PIPELINE_STAGE_2_NONE,
@@ -173,7 +165,7 @@ static constexpr image_barrier IMAGE_BARRIER_SWAPCHAIN_TO_PRESENT = {
     .NewLayout = VK_IMAGE_LAYOUT_PRESENT_SRC_KHR,
 };
 
-static u64 HeapOffset(const gpu_heap *Heap, const void *Gpu, u64 ByteCount)
+u64 HeapOffset(const gpu_heap *Heap, const void *Gpu, [[maybe_unused]] u64 ByteCount)
 {
     assert((umm)Gpu >= (umm)Heap->Range.Gpu);
     const u64 Offset = (umm)Gpu - (umm)Heap->Range.Gpu;
@@ -318,7 +310,13 @@ const char *ToString(VkResult Result)
         case VK_ERROR_INVALID_SHADER_NV: return "VK_ERROR_INVALID_SHADER_NV";
         case VK_PIPELINE_COMPILE_REQUIRED: return "VK_PIPELINE_COMPILE_REQUIRED";
         default: return "unknown VkResult";
-    };
+    }
+}
+
+void AssertVK(VkResult Result)
+{
+    if(Result != VK_SUCCESS) fprintf(stderr, "leis: unexpected Vulkan failure: %s\n", ToString(Result));
+    assert(Result == VK_SUCCESS);
 }
 
 #if !defined(NDEBUG)
@@ -331,26 +329,27 @@ VKAPI_ATTR VkBool32 VKAPI_CALL DebugCallback(
 }
 #endif
 
-VkShaderModule CreateShaderModule(device *Device, const std::vector<u32> &Code)
+VkShaderModule CreateShaderModule(const device *Device, const std::vector<u32> &Code)
 {
     if(Code.empty()) return VK_NULL_HANDLE;
+    const vkb::DispatchTable &Fn = Device->DispatchTable;
     const VkShaderModuleCreateInfo Info = {
         .sType = VK_STRUCTURE_TYPE_SHADER_MODULE_CREATE_INFO,
         .codeSize = Code.size() * sizeof(u32),
         .pCode = Code.data(),
     };
     VkShaderModule Module = VK_NULL_HANDLE;
-    if(const VkResult Ret = Device->DispatchTable.createShaderModule(&Info, nullptr, &Module); Ret != VK_SUCCESS)
+    if(const VkResult Ret = Fn.createShaderModule(&Info, nullptr, &Module); Ret != VK_SUCCESS)
     {
-        fprintf(stderr, "leis: CreateShaderModule createShaderModule failed %s\n", ToString(Ret));
+        fprintf(stderr, "leis: CreateShaderModule: createShaderModule failed: %s\n", ToString(Ret));
         return VK_NULL_HANDLE;
     }
     return Module;
 }
 
-u32 FindMemoryType(device *Device, u32 TypeBits, VkMemoryPropertyFlags Required, VkMemoryPropertyFlags Preferred)
+u32 FindMemoryType(const device *Device, u32 TypeBits, VkMemoryPropertyFlags Required, VkMemoryPropertyFlags Preferred)
 {
-    VkPhysicalDeviceMemoryProperties Properties = Device->PhysicalDevice.memory_properties;
+    const VkPhysicalDeviceMemoryProperties &Properties = Device->PhysicalDevice.memory_properties;
     for(u32 Index = 0; Index < Properties.memoryTypeCount; ++Index)
     {
         if((TypeBits & (1u << Index)) == 0) continue;
@@ -362,6 +361,7 @@ u32 FindMemoryType(device *Device, u32 TypeBits, VkMemoryPropertyFlags Required,
 
 pso *BuildComputePipeline(device *Device, VkShaderModule ComputeModule)
 {
+    const vkb::DispatchTable &Fn = Device->DispatchTable;
     const VkPipelineShaderStageCreateInfo ShaderStageInfo = {
         .sType = VK_STRUCTURE_TYPE_PIPELINE_SHADER_STAGE_CREATE_INFO,
         .stage = VK_SHADER_STAGE_COMPUTE_BIT,
@@ -375,9 +375,9 @@ pso *BuildComputePipeline(device *Device, VkShaderModule ComputeModule)
         .layout = Device->PipelineLayout,
     };
     VkPipeline Pipeline = VK_NULL_HANDLE;
-    if(const VkResult Ret = Device->DispatchTable.createComputePipelines(VK_NULL_HANDLE, 1, &PipelineInfo, nullptr, &Pipeline); Ret != VK_SUCCESS)
+    if(const VkResult Ret = Fn.createComputePipelines(VK_NULL_HANDLE, 1, &PipelineInfo, nullptr, &Pipeline); Ret != VK_SUCCESS)
     {
-        fprintf(stderr, "leis: BuildComputePipeline createComputePipelines failed %s\n", ToString(Ret));
+        fprintf(stderr, "leis: BuildComputePipeline: createComputePipelines failed: %s\n", ToString(Ret));
         return nullptr;
     }
     return new pso{.State = Device, .Handle = Pipeline, .BindPoint = VK_PIPELINE_BIND_POINT_COMPUTE};
@@ -386,6 +386,8 @@ pso *BuildComputePipeline(device *Device, VkShaderModule ComputeModule)
 pso *BuildGraphicsPipeline(device *Device, const graphics_pso_desc *Desc, VkShaderModule VertexModule, VkShaderModule FragmentModule)
 {
     assert(!Desc->EnableDepthTest || Desc->DepthFormat != format::FORMAT_UNDEFINED);
+    assert(Desc->ColorCount <= MAX_COLOR_ATTACHMENTS);
+    const vkb::DispatchTable &Fn = Device->DispatchTable;
     const VkPipelineShaderStageCreateInfo ShaderStagesInfo[2] = {
         {
             .sType = VK_STRUCTURE_TYPE_PIPELINE_SHADER_STAGE_CREATE_INFO,
@@ -463,7 +465,7 @@ pso *BuildGraphicsPipeline(device *Device, const graphics_pso_desc *Desc, VkShad
         .blendConstants = {0.0f, 0.0f, 0.0f, 0.0f},
     };
 
-    VkDynamicState DynamicStates[2] = {VK_DYNAMIC_STATE_VIEWPORT, VK_DYNAMIC_STATE_SCISSOR};
+    const VkDynamicState DynamicStates[2] = {VK_DYNAMIC_STATE_VIEWPORT, VK_DYNAMIC_STATE_SCISSOR};
     const VkPipelineDynamicStateCreateInfo DynamicInfo = {
         .sType = VK_STRUCTURE_TYPE_PIPELINE_DYNAMIC_STATE_CREATE_INFO,
         .dynamicStateCount = std::size(DynamicStates),
@@ -496,22 +498,23 @@ pso *BuildGraphicsPipeline(device *Device, const graphics_pso_desc *Desc, VkShad
     };
 
     VkPipeline Pipeline = VK_NULL_HANDLE;
-    if(const VkResult Ret = Device->DispatchTable.createGraphicsPipelines(VK_NULL_HANDLE, 1, &PipelineInfo, nullptr, &Pipeline); Ret != VK_SUCCESS)
+    if(const VkResult Ret = Fn.createGraphicsPipelines(VK_NULL_HANDLE, 1, &PipelineInfo, nullptr, &Pipeline); Ret != VK_SUCCESS)
     {
-        fprintf(stderr, "leis: BuildGraphicsPipeline createGraphicsPipelines failed %s\n", ToString(Ret));
+        fprintf(stderr, "leis: BuildGraphicsPipeline: createGraphicsPipelines failed: %s\n", ToString(Ret));
         return nullptr;
     }
     return new pso{.State = Device, .Handle = Pipeline, .BindPoint = VK_PIPELINE_BIND_POINT_GRAPHICS};
 }
 
-bool AllocateAndBindImage(device *Device, VkImage Image, VkMemoryPropertyFlags Required, VkDeviceMemory *OutMemory)
+bool AllocateAndBindImage(const device *Device, VkImage Image, VkMemoryPropertyFlags Required, VkDeviceMemory *OutMemory)
 {
+    const vkb::DispatchTable &Fn = Device->DispatchTable;
     VkMemoryRequirements Requirements = {};
-    Device->DispatchTable.getImageMemoryRequirements(Image, &Requirements);
+    Fn.getImageMemoryRequirements(Image, &Requirements);
     const u32 MemoryType = FindMemoryType(Device, Requirements.memoryTypeBits, Required, 0);
     if(MemoryType == ~0u)
     {
-        fprintf(stderr, "leis: AllocateAndBindImage FindMemoryType failed\n");
+        fprintf(stderr, "leis: AllocateAndBindImage: FindMemoryType failed: no suitable memory type\n");
         return false;
     }
     const VkMemoryAllocateInfo AllocateInfo = {
@@ -519,14 +522,14 @@ bool AllocateAndBindImage(device *Device, VkImage Image, VkMemoryPropertyFlags R
         .allocationSize = Requirements.size,
         .memoryTypeIndex = MemoryType,
     };
-    if(const VkResult Ret = Device->DispatchTable.allocateMemory(&AllocateInfo, nullptr, OutMemory); Ret != VK_SUCCESS)
+    if(const VkResult Ret = Fn.allocateMemory(&AllocateInfo, nullptr, OutMemory); Ret != VK_SUCCESS)
     {
-        fprintf(stderr, "leis: AllocateAndBindImage allocateMemory failed %s\n", ToString(Ret));
+        fprintf(stderr, "leis: AllocateAndBindImage: allocateMemory failed: %s\n", ToString(Ret));
         return false;
     }
-    if(const VkResult Ret = Device->DispatchTable.bindImageMemory(Image, *OutMemory, 0); Ret != VK_SUCCESS)
+    if(const VkResult Ret = Fn.bindImageMemory(Image, *OutMemory, 0); Ret != VK_SUCCESS)
     {
-        fprintf(stderr, "leis: AllocateAndBindImage bindImageMemory failed %s\n", ToString(Ret));
+        fprintf(stderr, "leis: AllocateAndBindImage: bindImageMemory failed: %s\n", ToString(Ret));
         return false;
     }
     return true;
@@ -539,6 +542,22 @@ VkImageAspectFlags AspectOf(format Format)
         case format::FORMAT_D32_FLOAT: return VK_IMAGE_ASPECT_DEPTH_BIT;
         default: return VK_IMAGE_ASPECT_COLOR_BIT;
     }
+}
+
+u32 BytesPerPixel(format Format)
+{
+    switch(Format)
+    {
+        case format::FORMAT_RGBA8_UNORM: return 4;
+        case format::FORMAT_RGBA8_SRGB: return 4;
+        case format::FORMAT_BGRA8_SRGB: return 4;
+        case format::FORMAT_BGRA8_UNORM: return 4;
+        case format::FORMAT_RGBA16_FLOAT: return 8;
+        case format::FORMAT_D32_FLOAT: return 4;
+        case format::FORMAT_UNDEFINED: return 0;
+    }
+    assert(!"leis: unsupported pixel format");
+    return 0;
 }
 
 bool RecreateSwapchain(device *Device)
@@ -554,7 +573,7 @@ bool RecreateSwapchain(device *Device)
     auto SwapchainRet = SwapchainBuilder.build();
     if(!SwapchainRet.has_value())
     {
-        fprintf(stderr, "leis: SwapchainBuilder failed %s\n", SwapchainRet.error().message().c_str());
+        fprintf(stderr, "leis: RecreateSwapchain: SwapchainBuilder failed: %s\n", SwapchainRet.error().message().c_str());
         return false;
     }
 
@@ -564,16 +583,30 @@ bool RecreateSwapchain(device *Device)
     Device->Swapchain = SwapchainRet.value();
     Device->SwapchainRecreate = false;
     Device->SwapchainFormat = FromVk(Device->Swapchain.image_format);
-    Device->SwapchainImages = Device->Swapchain.get_images().value();
-    Device->SwapchainViews = Device->Swapchain.get_image_views().value();
+
+    auto ImagesRet = Device->Swapchain.get_images();
+    if(!ImagesRet.has_value())
+    {
+        fprintf(stderr, "leis: RecreateSwapchain: get_images failed: %s\n", ImagesRet.error().message().c_str());
+        return false;
+    }
+    Device->SwapchainImages = ImagesRet.value();
+
+    auto ViewsRet = Device->Swapchain.get_image_views();
+    if(!ViewsRet.has_value())
+    {
+        fprintf(stderr, "leis: RecreateSwapchain: get_image_views failed: %s\n", ViewsRet.error().message().c_str());
+        return false;
+    }
+    Device->SwapchainViews = ViewsRet.value();
     return true;
 }
 
 void TransitionImage(command_buffer *Commands, VkImage Image, VkImageAspectFlags Aspect, const image_barrier &Desc)
 {
-    device *Device = Commands->State;
-    vkb::DispatchTable &Fn = Device->DispatchTable;
-    const VkImageMemoryBarrier2 Barrier2 = {
+    const device *Device = Commands->State;
+    const vkb::DispatchTable &Fn = Device->DispatchTable;
+    const VkImageMemoryBarrier2 ImageBarrier = {
         .sType = VK_STRUCTURE_TYPE_IMAGE_MEMORY_BARRIER_2,
         .srcStageMask = Desc.SrcStage,
         .srcAccessMask = Desc.SrcAccess,
@@ -594,26 +627,27 @@ void TransitionImage(command_buffer *Commands, VkImage Image, VkImageAspectFlags
     const VkDependencyInfo DependencyInfo = {
         .sType = VK_STRUCTURE_TYPE_DEPENDENCY_INFO,
         .imageMemoryBarrierCount = 1,
-        .pImageMemoryBarriers = &Barrier2,
+        .pImageMemoryBarriers = &ImageBarrier,
     };
     Fn.cmdPipelineBarrier2(Commands->Handle, &DependencyInfo);
 }
 
-bool CreateBackingBuffer(device *Device, VkDeviceSize Size, VkBufferUsageFlags Usage, backing_buffer &Out)
+bool CreateBackingBuffer(const device *Device, VkDeviceSize Size, VkBufferUsageFlags Usage, backing_buffer &Out)
 {
+    const vkb::DispatchTable &Fn = Device->DispatchTable;
     Out = {};
     const VkBufferCreateInfo BufferInfo = {
         .sType = VK_STRUCTURE_TYPE_BUFFER_CREATE_INFO,
         .size = Size,
         .usage = Usage,
     };
-    if(const VkResult Ret = Device->DispatchTable.createBuffer(&BufferInfo, nullptr, &Out.Handle); Ret != VK_SUCCESS)
+    if(const VkResult Ret = Fn.createBuffer(&BufferInfo, nullptr, &Out.Handle); Ret != VK_SUCCESS)
     {
-        fprintf(stderr, "leis: CreateBackingBuffer createBuffer failed %s\n", ToString(Ret));
+        fprintf(stderr, "leis: CreateBackingBuffer: createBuffer failed: %s\n", ToString(Ret));
         return false;
     }
     VkMemoryRequirements Requirements = {};
-    Device->DispatchTable.getBufferMemoryRequirements(Out.Handle, &Requirements);
+    Fn.getBufferMemoryRequirements(Out.Handle, &Requirements);
 
     const VkMemoryAllocateFlagsInfo FlagsInfo = {
         .sType = VK_STRUCTURE_TYPE_MEMORY_ALLOCATE_FLAGS_INFO,
@@ -625,19 +659,19 @@ bool CreateBackingBuffer(device *Device, VkDeviceSize Size, VkBufferUsageFlags U
         .allocationSize = Requirements.size,
         .memoryTypeIndex = Device->HeapMemoryType,
     };
-    if(const VkResult Ret = Device->DispatchTable.allocateMemory(&AllocateInfo, nullptr, &Out.DeviceMemory); Ret != VK_SUCCESS)
+    if(const VkResult Ret = Fn.allocateMemory(&AllocateInfo, nullptr, &Out.DeviceMemory); Ret != VK_SUCCESS)
     {
-        fprintf(stderr, "leis: CreateBackingBuffer allocateMemory failed %s\n", ToString(Ret));
+        fprintf(stderr, "leis: CreateBackingBuffer: allocateMemory failed: %s\n", ToString(Ret));
         return false;
     }
-    if(const VkResult Ret = Device->DispatchTable.bindBufferMemory(Out.Handle, Out.DeviceMemory, 0); Ret != VK_SUCCESS)
+    if(const VkResult Ret = Fn.bindBufferMemory(Out.Handle, Out.DeviceMemory, 0); Ret != VK_SUCCESS)
     {
-        fprintf(stderr, "leis: CreateBackingBuffer bindBufferMemory failed %s\n", ToString(Ret));
+        fprintf(stderr, "leis: CreateBackingBuffer: bindBufferMemory failed: %s\n", ToString(Ret));
         return false;
     }
-    if(const VkResult Ret = Device->DispatchTable.mapMemory(Out.DeviceMemory, 0, VK_WHOLE_SIZE, 0, &Out.Mapped); Ret != VK_SUCCESS)
+    if(const VkResult Ret = Fn.mapMemory(Out.DeviceMemory, 0, VK_WHOLE_SIZE, 0, &Out.Mapped); Ret != VK_SUCCESS)
     {
-        fprintf(stderr, "leis: CreateBackingBuffer mapMemory failed %s\n", ToString(Ret));
+        fprintf(stderr, "leis: CreateBackingBuffer: mapMemory failed: %s\n", ToString(Ret));
         return false;
     }
 
@@ -645,12 +679,13 @@ bool CreateBackingBuffer(device *Device, VkDeviceSize Size, VkBufferUsageFlags U
         .sType = VK_STRUCTURE_TYPE_BUFFER_DEVICE_ADDRESS_INFO,
         .buffer = Out.Handle,
     };
-    Out.Address = Device->DispatchTable.getBufferDeviceAddress(&AddressInfo);
+    Out.Address = Fn.getBufferDeviceAddress(&AddressInfo);
     return true;
 }
 
-VkDescriptorSetLayout CreateBindlessSetLayout(device *Device, VkDescriptorType Type, u32 Count)
+VkDescriptorSetLayout CreateBindlessSetLayout(const device *Device, VkDescriptorType Type, u32 Count)
 {
+    const vkb::DispatchTable &Fn = Device->DispatchTable;
     const VkDescriptorBindingFlags Flags = VK_DESCRIPTOR_BINDING_UPDATE_AFTER_BIND_BIT | VK_DESCRIPTOR_BINDING_PARTIALLY_BOUND_BIT;
     const VkDescriptorSetLayoutBinding Binding = {
         .binding = 0,
@@ -671,17 +706,18 @@ VkDescriptorSetLayout CreateBindlessSetLayout(device *Device, VkDescriptorType T
         .pBindings = &Binding,
     };
     VkDescriptorSetLayout SetLayout = VK_NULL_HANDLE;
-    if(const VkResult Ret = Device->DispatchTable.createDescriptorSetLayout(&SetInfo, nullptr, &SetLayout); Ret != VK_SUCCESS)
+    if(const VkResult Ret = Fn.createDescriptorSetLayout(&SetInfo, nullptr, &SetLayout); Ret != VK_SUCCESS)
     {
-        fprintf(stderr, "leis: CreateBindlessSetLayout createDescriptorSetLayout failed %s\n", ToString(Ret));
+        fprintf(stderr, "leis: CreateBindlessSetLayout: createDescriptorSetLayout failed: %s\n", ToString(Ret));
         return VK_NULL_HANDLE;
     }
     return SetLayout;
 }
 
 bool CreateBindlessPoolAndSet(
-    device *Device, VkDescriptorType Type, u32 Count, VkDescriptorSetLayout Layout, VkDescriptorPool *OutPool, VkDescriptorSet *OutSet)
+    const device *Device, VkDescriptorType Type, u32 Count, VkDescriptorSetLayout Layout, VkDescriptorPool *OutPool, VkDescriptorSet *OutSet)
 {
+    const vkb::DispatchTable &Fn = Device->DispatchTable;
     const VkDescriptorPoolSize PoolSize = {.type = Type, .descriptorCount = Count};
     const VkDescriptorPoolCreateInfo PoolInfo = {
         .sType = VK_STRUCTURE_TYPE_DESCRIPTOR_POOL_CREATE_INFO,
@@ -690,9 +726,9 @@ bool CreateBindlessPoolAndSet(
         .poolSizeCount = 1,
         .pPoolSizes = &PoolSize,
     };
-    if(const VkResult Ret = Device->DispatchTable.createDescriptorPool(&PoolInfo, nullptr, OutPool); Ret != VK_SUCCESS)
+    if(const VkResult Ret = Fn.createDescriptorPool(&PoolInfo, nullptr, OutPool); Ret != VK_SUCCESS)
     {
-        fprintf(stderr, "leis: CreateBindlessPoolAndSet createDescriptorPool failed %s\n", ToString(Ret));
+        fprintf(stderr, "leis: CreateBindlessPoolAndSet: createDescriptorPool failed: %s\n", ToString(Ret));
         return false;
     }
     const VkDescriptorSetAllocateInfo AllocateInfo = {
@@ -701,9 +737,9 @@ bool CreateBindlessPoolAndSet(
         .descriptorSetCount = 1,
         .pSetLayouts = &Layout,
     };
-    if(const VkResult Ret = Device->DispatchTable.allocateDescriptorSets(&AllocateInfo, OutSet); Ret != VK_SUCCESS)
+    if(const VkResult Ret = Fn.allocateDescriptorSets(&AllocateInfo, OutSet); Ret != VK_SUCCESS)
     {
-        fprintf(stderr, "leis: CreateBindlessPoolAndSet allocateDescriptorSets failed %s\n", ToString(Ret));
+        fprintf(stderr, "leis: CreateBindlessPoolAndSet: allocateDescriptorSets failed: %s\n", ToString(Ret));
         return false;
     }
     return true;
@@ -715,9 +751,9 @@ void SubmitCommands(const submit_desc *Desc, VkSemaphore Wait, VkSemaphore Signa
     assert(Commands && Commands->Ended && "call EndCommands before Submit");
     assert(Desc->Completion.Semaphore);
 
-    device *Device = Commands->State;
-    vkb::DispatchTable &Fn = Device->DispatchTable;
-    timeline_point Completion = Desc->Completion;
+    const device *Device = Commands->State;
+    const vkb::DispatchTable &Fn = Device->DispatchTable;
+    const timeline_point Completion = Desc->Completion;
 
     const VkCommandBufferSubmitInfo CmdInfo = {
         .sType = VK_STRUCTURE_TYPE_COMMAND_BUFFER_SUBMIT_INFO,
@@ -757,6 +793,15 @@ void SubmitCommands(const submit_desc *Desc, VkSemaphore Wait, VkSemaphore Signa
     AssertVK(Fn.queueSubmit2(Device->Queue, 1, &SubmitInfo, VK_NULL_HANDLE));
 }
 
+void PushRoot(const command_buffer *Commands, const void *Root, u32 RootSize)
+{
+    if(RootSize == 0) return;
+    assert(Root && RootSize % 4 == 0 && RootSize <= MAX_ROOT_SIZE);
+    const device *Device = Commands->State;
+    const vkb::DispatchTable &Fn = Device->DispatchTable;
+    Fn.cmdPushConstants(Commands->Handle, Device->PipelineLayout, VK_SHADER_STAGE_ALL, 0, RootSize, Root);
+}
+
 } // namespace
 
 device::~device()
@@ -764,15 +809,16 @@ device::~device()
     if(LogicalDevice.device != VK_NULL_HANDLE)
     {
         WaitIdle(this);
-        DispatchTable.destroyPipelineLayout(PipelineLayout, nullptr);
-        DispatchTable.destroyDescriptorSetLayout(TextureDescriptorSetLayout, nullptr);
-        DispatchTable.destroyDescriptorSetLayout(SamplerDescriptorSetLayout, nullptr);
+        const vkb::DispatchTable &Fn = DispatchTable;
+        Fn.destroyPipelineLayout(PipelineLayout, nullptr);
+        Fn.destroyDescriptorSetLayout(TextureDescriptorSetLayout, nullptr);
+        Fn.destroyDescriptorSetLayout(SamplerDescriptorSetLayout, nullptr);
         for(u32 Index = 0; Index < PresentContextCount; ++Index)
         {
-            present_context &Ctx = PresentContexts[Index];
-            DispatchTable.destroySemaphore(Ctx.Acquired, nullptr);
-            DispatchTable.destroySemaphore(Ctx.Rendered, nullptr);
-            DispatchTable.destroyFence(Ctx.Presented, nullptr);
+            const present_context &Ctx = PresentContexts[Index];
+            Fn.destroySemaphore(Ctx.Acquired, nullptr);
+            Fn.destroySemaphore(Ctx.Rendered, nullptr);
+            Fn.destroyFence(Ctx.Presented, nullptr);
         }
         Swapchain.destroy_image_views(SwapchainViews);
         vkb::destroy_swapchain(Swapchain);
@@ -787,7 +833,7 @@ device::~device()
 
 device *InitDevice(const device_desc *Desc)
 {
-    assert(Desc->DesiredSwapchainImageCount <= MAX_SWAPCHAIN_IMAGE);
+    assert(Desc->DesiredSwapchainImageCount > 0 && Desc->DesiredSwapchainImageCount <= MAX_SWAPCHAIN_IMAGE);
 
     device *Device = new device{};
     Device->SwapchainFormat = Desc->DesiredSwapchainFormat;
@@ -803,19 +849,28 @@ device *InitDevice(const device_desc *Desc)
         .enable_extension(VK_KHR_GET_SURFACE_CAPABILITIES_2_EXTENSION_NAME)
         .enable_extension(VK_KHR_SURFACE_MAINTENANCE_1_EXTENSION_NAME)
         .require_api_version(1, 3, 0);
+#if !defined(NDEBUG)
     if(Desc->EnableValidation) InstanceBuilder.request_validation_layers().set_debug_callback(DebugCallback);
+#else
+    if(Desc->EnableValidation) InstanceBuilder.request_validation_layers();
+#endif
     auto InstanceRet = InstanceBuilder.build();
 
     if(!InstanceRet.has_value())
     {
-        fprintf(stderr, "leis: InstanceBuilder failed %s\n", InstanceRet.error().message().c_str());
+        fprintf(stderr, "leis: InitDevice: InstanceBuilder failed: %s\n", InstanceRet.error().message().c_str());
         return AbortDeviceInit(Device);
     }
 
     Device->Instance = InstanceRet.value();
     Device->InstanceDispatchTable = Device->Instance.make_table();
 
-    auto CreateWin32Surface = LoadInstanceProc<PFN_vkCreateWin32SurfaceKHR>(Device->Instance, "vkCreateWin32SurfaceKHR");
+    const auto CreateWin32Surface = LoadInstanceProc<PFN_vkCreateWin32SurfaceKHR>(Device->Instance, "vkCreateWin32SurfaceKHR");
+    if(!CreateWin32Surface)
+    {
+        fprintf(stderr, "leis: InitDevice: vkCreateWin32SurfaceKHR not found\n");
+        return AbortDeviceInit(Device);
+    }
     const VkWin32SurfaceCreateInfoKHR SurfaceInfo = {
         .sType = VK_STRUCTURE_TYPE_WIN32_SURFACE_CREATE_INFO_KHR,
         .hinstance = (HINSTANCE)Desc->Window.Instance,
@@ -823,7 +878,7 @@ device *InitDevice(const device_desc *Desc)
     };
     if(const VkResult Ret = CreateWin32Surface(Device->Instance.instance, &SurfaceInfo, nullptr, &Device->Surface); Ret != VK_SUCCESS)
     {
-        fprintf(stderr, "leis: vkCreateWin32SurfaceKHR failed %s\n", ToString(Ret));
+        fprintf(stderr, "leis: InitDevice: vkCreateWin32SurfaceKHR failed: %s\n", ToString(Ret));
         return AbortDeviceInit(Device);
     }
 
@@ -840,17 +895,13 @@ device *InitDevice(const device_desc *Desc)
     auto PhysicalDeviceRet = PhysicalDeviceSelector.select();
     if(!PhysicalDeviceRet.has_value())
     {
-        fprintf(stderr, "leis: %s\n", PhysicalDeviceRet.error().message().c_str());
+        fprintf(stderr, "leis: InitDevice: PhysicalDeviceSelector failed: %s\n", PhysicalDeviceRet.error().message().c_str());
         if(PhysicalDeviceRet.error() == vkb::PhysicalDeviceError::no_suitable_device)
         {
             const auto &DetailedReasons = PhysicalDeviceRet.detailed_failure_reasons();
-            if(!DetailedReasons.empty())
+            for(const std::string &Reason : DetailedReasons)
             {
-                fprintf(stderr, "GPU Selection failure reasons:\n");
-                for(const std::string &Reasons : DetailedReasons)
-                {
-                    fprintf(stderr, "%s:\n", Reasons.c_str());
-                }
+                fprintf(stderr, "leis:   %s\n", Reason.c_str());
             }
         }
         return AbortDeviceInit(Device);
@@ -865,16 +916,17 @@ device *InitDevice(const device_desc *Desc)
     auto DeviceRet = DeviceBuilder.build();
     if(!DeviceRet.has_value())
     {
-        fprintf(stderr, "leis: DeviceBuilder failed %s\n", DeviceRet.error().message().c_str());
+        fprintf(stderr, "leis: InitDevice: DeviceBuilder failed: %s\n", DeviceRet.error().message().c_str());
         return AbortDeviceInit(Device);
     }
     Device->LogicalDevice = DeviceRet.value();
     Device->DispatchTable = Device->LogicalDevice.make_table();
+    const vkb::DispatchTable &Fn = Device->DispatchTable;
 
     auto QueueRet = Device->LogicalDevice.get_queue_and_index(vkb::QueueType::graphics);
     if(!QueueRet.has_value())
     {
-        fprintf(stderr, "leis: InitDevice get_queue_and_index failed %s\n", QueueRet.error().message().c_str());
+        fprintf(stderr, "leis: InitDevice: get_queue_and_index failed: %s\n", QueueRet.error().message().c_str());
         return AbortDeviceInit(Device);
     }
     Device->Queue = QueueRet->first;
@@ -890,16 +942,16 @@ device *InitDevice(const device_desc *Desc)
         .pCreateInfo = &BufferInfo,
     };
     VkMemoryRequirements2 Requirements = {.sType = VK_STRUCTURE_TYPE_MEMORY_REQUIREMENTS_2};
-    Device->DispatchTable.getDeviceBufferMemoryRequirements(&RequirementsInfo, &Requirements);
+    Fn.getDeviceBufferMemoryRequirements(&RequirementsInfo, &Requirements);
 
-    VkMemoryRequirements Ordinary = Requirements.memoryRequirements;
+    const VkMemoryRequirements &Ordinary = Requirements.memoryRequirements;
     u32 MemoryType = FindMemoryType(Device, Ordinary.memoryTypeBits, CPU_VISIBLE_REQUIRED, CPU_VISIBLE_PREFERRED);
     if(MemoryType == ~0u)
     {
         MemoryType = FindMemoryType(Device, Ordinary.memoryTypeBits, CPU_VISIBLE_REQUIRED, 0);
         if(MemoryType == ~0u)
         {
-            fprintf(stderr, "leis: FindMemoryType failed to find suitable memory types\n");
+            fprintf(stderr, "leis: InitDevice: FindMemoryType failed: no CPU-visible memory type\n");
             return AbortDeviceInit(Device);
         }
     }
@@ -907,14 +959,26 @@ device *InitDevice(const device_desc *Desc)
 
     if(!RecreateSwapchain(Device)) return AbortDeviceInit(Device);
 
+    const VkSemaphoreCreateInfo SemaphoreInfo = {.sType = VK_STRUCTURE_TYPE_SEMAPHORE_CREATE_INFO};
+    const VkFenceCreateInfo FenceInfo = {.sType = VK_STRUCTURE_TYPE_FENCE_CREATE_INFO};
     for(u32 Index = 0; Index < Device->PresentContextCount; ++Index)
     {
         present_context &Ctx = Device->PresentContexts[Index];
-        const VkSemaphoreCreateInfo SemaphoreInfo = {.sType = VK_STRUCTURE_TYPE_SEMAPHORE_CREATE_INFO};
-        Device->DispatchTable.createSemaphore(&SemaphoreInfo, nullptr, &Ctx.Acquired);
-        Device->DispatchTable.createSemaphore(&SemaphoreInfo, nullptr, &Ctx.Rendered);
-        const VkFenceCreateInfo FenceInfo = {.sType = VK_STRUCTURE_TYPE_FENCE_CREATE_INFO};
-        Device->DispatchTable.createFence(&FenceInfo, nullptr, &Ctx.Presented);
+        if(const VkResult Ret = Fn.createSemaphore(&SemaphoreInfo, nullptr, &Ctx.Acquired); Ret != VK_SUCCESS)
+        {
+            fprintf(stderr, "leis: InitDevice: createSemaphore failed: %s\n", ToString(Ret));
+            return AbortDeviceInit(Device);
+        }
+        if(const VkResult Ret = Fn.createSemaphore(&SemaphoreInfo, nullptr, &Ctx.Rendered); Ret != VK_SUCCESS)
+        {
+            fprintf(stderr, "leis: InitDevice: createSemaphore failed: %s\n", ToString(Ret));
+            return AbortDeviceInit(Device);
+        }
+        if(const VkResult Ret = Fn.createFence(&FenceInfo, nullptr, &Ctx.Presented); Ret != VK_SUCCESS)
+        {
+            fprintf(stderr, "leis: InitDevice: createFence failed: %s\n", ToString(Ret));
+            return AbortDeviceInit(Device);
+        }
     }
 
     Device->TextureDescriptorSetLayout = CreateBindlessSetLayout(Device, VK_DESCRIPTOR_TYPE_SAMPLED_IMAGE, MAX_TEXTURE_DESCRIPTORS);
@@ -922,7 +986,9 @@ device *InitDevice(const device_desc *Desc)
     if(Device->TextureDescriptorSetLayout == VK_NULL_HANDLE || Device->SamplerDescriptorSetLayout == VK_NULL_HANDLE) return AbortDeviceInit(Device);
 
     const VkPushConstantRange RootRange = {.stageFlags = VK_SHADER_STAGE_ALL, .offset = 0, .size = MAX_ROOT_SIZE};
-    const VkDescriptorSetLayout SetLayouts[2] = {Device->TextureDescriptorSetLayout, Device->SamplerDescriptorSetLayout};
+    VkDescriptorSetLayout SetLayouts[2] = {};
+    SetLayouts[TEXTURE_SET] = Device->TextureDescriptorSetLayout;
+    SetLayouts[SAMPLER_SET] = Device->SamplerDescriptorSetLayout;
     const VkPipelineLayoutCreateInfo LayoutInfo = {
         .sType = VK_STRUCTURE_TYPE_PIPELINE_LAYOUT_CREATE_INFO,
         .setLayoutCount = std::size(SetLayouts),
@@ -930,7 +996,11 @@ device *InitDevice(const device_desc *Desc)
         .pushConstantRangeCount = 1,
         .pPushConstantRanges = &RootRange,
     };
-    Device->DispatchTable.createPipelineLayout(&LayoutInfo, nullptr, &Device->PipelineLayout);
+    if(const VkResult Ret = Fn.createPipelineLayout(&LayoutInfo, nullptr, &Device->PipelineLayout); Ret != VK_SUCCESS)
+    {
+        fprintf(stderr, "leis: InitDevice: createPipelineLayout failed: %s\n", ToString(Ret));
+        return AbortDeviceInit(Device);
+    }
 
     return Device;
 }
@@ -939,30 +1009,31 @@ void DestroyDevice(device *Device) { delete Device; }
 
 void WaitIdle(device *Device)
 {
-    Device->DispatchTable.deviceWaitIdle();
+    const vkb::DispatchTable &Fn = Device->DispatchTable;
+    AssertVK(Fn.deviceWaitIdle());
     for(u32 Index = 0; Index < Device->PresentContextCount; ++Index)
     {
         present_context &Ctx = Device->PresentContexts[Index];
         if(Ctx.PresentPending)
         {
-            Device->DispatchTable.waitForFences(1, &Ctx.Presented, VK_TRUE, ~0ull);
+            AssertVK(Fn.waitForFences(1, &Ctx.Presented, VK_TRUE, ~0ull));
             Ctx.PresentPending = false;
         }
     }
 }
 
-void GetSwapchainExtent(device *Device, int *Width, int *Height)
+void GetSwapchainExtent(const device *Device, int *Width, int *Height)
 {
     *Width = (int)Device->Swapchain.extent.width;
     *Height = (int)Device->Swapchain.extent.height;
 }
 
-format GetSwapchainFormat(device *Device) { return Device->SwapchainFormat; }
+format GetSwapchainFormat(const device *Device) { return Device->SwapchainFormat; }
 
 command_pool *CreateCommandPool(device *Device)
 {
+    const vkb::DispatchTable &Fn = Device->DispatchTable;
     command_pool *Pool = new command_pool{.State = Device};
-    vkb::DispatchTable &Fn = Device->DispatchTable;
     const VkCommandPoolCreateInfo PoolInfo = {
         .sType = VK_STRUCTURE_TYPE_COMMAND_POOL_CREATE_INFO,
         .flags = VK_COMMAND_POOL_CREATE_TRANSIENT_BIT,
@@ -970,24 +1041,24 @@ command_pool *CreateCommandPool(device *Device)
     };
     if(const VkResult Ret = Fn.createCommandPool(&PoolInfo, nullptr, &Pool->Handle); Ret != VK_SUCCESS)
     {
-        fprintf(stderr, "leis: CreateCommandPool createCommandPool failed %s\n", ToString(Ret));
+        fprintf(stderr, "leis: CreateCommandPool: createCommandPool failed: %s\n", ToString(Ret));
         DestroyCommandPool(Pool);
         return nullptr;
-    };
+    }
     return Pool;
 }
 
 void DestroyCommandPool(command_pool *Pool)
 {
     if(!Pool) return;
+    const vkb::DispatchTable &Fn = Pool->State->DispatchTable;
     while(Pool->First)
     {
         command_buffer *Commands = Pool->First;
-        assert(!Commands->Presents && "present acquired image before resetting its pool");
+        assert(!Commands->Presents && "present acquired image before destroying its pool");
         Pool->First = Commands->Next;
         delete Commands;
     }
-    vkb::DispatchTable &Fn = Pool->State->DispatchTable;
     Fn.destroyCommandPool(Pool->Handle, nullptr);
     delete Pool;
 }
@@ -995,11 +1066,10 @@ void DestroyCommandPool(command_pool *Pool)
 void ResetCommandPool(command_pool *Pool)
 {
     assert(Pool && Pool->State && Pool->Handle);
-    device *Device = Pool->State;
-    vkb::DispatchTable &Fn = Device->DispatchTable;
-    for(command_buffer *Commands = Pool->First; Commands; Commands = Commands->Next)
+    const vkb::DispatchTable &Fn = Pool->State->DispatchTable;
+    for(const command_buffer *Commands = Pool->First; Commands; Commands = Commands->Next)
     {
-        assert(!Commands->Presents && "present acquired image before resetting it pool");
+        assert(!Commands->Presents && "present acquired image before resetting its pool");
     }
     AssertVK(Fn.resetCommandPool(Pool->Handle, 0));
     Pool->NextBuffer = Pool->First;
@@ -1007,6 +1077,7 @@ void ResetCommandPool(command_pool *Pool)
 
 timeline_semaphore *CreateTimelineSemaphore(device *Device, u64 InitialValue)
 {
+    const vkb::DispatchTable &Fn = Device->DispatchTable;
     timeline_semaphore *Semaphore = new timeline_semaphore{.State = Device};
     const VkSemaphoreTypeCreateInfo TypeInfo = {
         .sType = VK_STRUCTURE_TYPE_SEMAPHORE_TYPE_CREATE_INFO_KHR,
@@ -1017,9 +1088,9 @@ timeline_semaphore *CreateTimelineSemaphore(device *Device, u64 InitialValue)
         .sType = VK_STRUCTURE_TYPE_SEMAPHORE_CREATE_INFO,
         .pNext = &TypeInfo,
     };
-    if(const VkResult Ret = Device->DispatchTable.createSemaphore(&Info, nullptr, &Semaphore->Handle); Ret != VK_SUCCESS)
+    if(const VkResult Ret = Fn.createSemaphore(&Info, nullptr, &Semaphore->Handle); Ret != VK_SUCCESS)
     {
-        fprintf(stderr, "CreateTimelineSemaphore createSemaphore failed %s\n", ToString(Ret));
+        fprintf(stderr, "leis: CreateTimelineSemaphore: createSemaphore failed: %s\n", ToString(Ret));
         DestroyTimelineSemaphore(Semaphore);
         return nullptr;
     }
@@ -1029,23 +1100,25 @@ timeline_semaphore *CreateTimelineSemaphore(device *Device, u64 InitialValue)
 void DestroyTimelineSemaphore(timeline_semaphore *Semaphore)
 {
     if(!Semaphore) return;
-    vkb::DispatchTable &Fn = Semaphore->State->DispatchTable;
+    const vkb::DispatchTable &Fn = Semaphore->State->DispatchTable;
     Fn.destroySemaphore(Semaphore->Handle, nullptr);
     delete Semaphore;
 }
 
-[[nodiscard]] u64 TimelineCompletedValue(const timeline_semaphore *Semaphore)
+u64 TimelineCompletedValue(const timeline_semaphore *Semaphore)
 {
     assert(Semaphore && Semaphore->State && Semaphore->Handle);
+    const vkb::DispatchTable &Fn = Semaphore->State->DispatchTable;
     u64 Value = 0;
-    Semaphore->State->DispatchTable.getSemaphoreCounterValue(Semaphore->Handle, &Value);
+    AssertVK(Fn.getSemaphoreCounterValue(Semaphore->Handle, &Value));
     return Value;
 }
 
 void WaitTimeline(timeline_point Point)
 {
-    timeline_semaphore *Semaphore = Point.Semaphore;
+    const timeline_semaphore *Semaphore = Point.Semaphore;
     assert(Semaphore && Semaphore->State && Semaphore->Handle);
+    const vkb::DispatchTable &Fn = Semaphore->State->DispatchTable;
 
     const VkSemaphoreWaitInfo WaitInfo = {
         .sType = VK_STRUCTURE_TYPE_SEMAPHORE_WAIT_INFO,
@@ -1053,41 +1126,44 @@ void WaitTimeline(timeline_point Point)
         .pSemaphores = &Semaphore->Handle,
         .pValues = &Point.Value,
     };
-    AssertVK(Semaphore->State->DispatchTable.waitSemaphores(&WaitInfo, ~0ull));
+    AssertVK(Fn.waitSemaphores(&WaitInfo, ~0ull));
 }
 
 pso *CreateGraphicsPSO(device *Device, const graphics_pso_desc *Desc)
 {
-    VkShaderModule VertexModule = CreateShaderModule(Device, Desc->VertexSpv);
-    VkShaderModule FragmentModule = CreateShaderModule(Device, Desc->FragmentSpv);
+    const vkb::DispatchTable &Fn = Device->DispatchTable;
+    const VkShaderModule VertexModule = CreateShaderModule(Device, Desc->VertexSpv);
+    const VkShaderModule FragmentModule = CreateShaderModule(Device, Desc->FragmentSpv);
 
     pso *PSO = nullptr;
     if(VertexModule != VK_NULL_HANDLE && FragmentModule != VK_NULL_HANDLE)
         PSO = BuildGraphicsPipeline(Device, Desc, VertexModule, FragmentModule);
     else
-        fprintf(stderr, "leis: CreateGraphicsPSO: CreateShaderModule failed (v:%s, f:%s)\n", VertexModule ? "ok" : "FAILED", FragmentModule ? "ok" : "FAILED");
-    Device->DispatchTable.destroyShaderModule(VertexModule, nullptr);
-    Device->DispatchTable.destroyShaderModule(FragmentModule, nullptr);
+        fprintf(stderr, "leis: CreateGraphicsPSO: CreateShaderModule failed: vertex %s, fragment %s\n", VertexModule ? "ok" : "FAILED", FragmentModule ? "ok" : "FAILED");
+    Fn.destroyShaderModule(VertexModule, nullptr);
+    Fn.destroyShaderModule(FragmentModule, nullptr);
     return PSO;
 }
 
 pso *CreateComputePSO(device *Device, const compute_pso_desc *Desc)
 {
-    VkShaderModule ComputeModule = CreateShaderModule(Device, Desc->ComputeSpv);
+    const vkb::DispatchTable &Fn = Device->DispatchTable;
+    const VkShaderModule ComputeModule = CreateShaderModule(Device, Desc->ComputeSpv);
+
     pso *PSO = nullptr;
     if(ComputeModule != VK_NULL_HANDLE)
         PSO = BuildComputePipeline(Device, ComputeModule);
     else
-        fprintf(stderr, "leis: CreateComputePSO: CreateShaderModule failed (c:FAILED)\n");
-
-    Device->DispatchTable.destroyShaderModule(ComputeModule, nullptr);
+        fprintf(stderr, "leis: CreateComputePSO: CreateShaderModule failed\n");
+    Fn.destroyShaderModule(ComputeModule, nullptr);
     return PSO;
 }
 
 void DestroyPSO(pso *PSO)
 {
     if(!PSO) return;
-    PSO->State->DispatchTable.destroyPipeline(PSO->Handle, nullptr);
+    const vkb::DispatchTable &Fn = PSO->State->DispatchTable;
+    Fn.destroyPipeline(PSO->Handle, nullptr);
     delete PSO;
 }
 
@@ -1108,12 +1184,13 @@ gpu_heap CreateGpuHeap(device *Device, u64 Size)
 void DestroyGpuHeap(gpu_heap *Heap)
 {
     if(!Heap->Owner) return;
-    device *Device = Heap->Owner->State;
-    if(Heap->Owner->Backing.Mapped) Device->DispatchTable.unmapMemory(Heap->Owner->Backing.DeviceMemory);
-    Device->DispatchTable.destroyBuffer(Heap->Owner->Backing.Handle, nullptr);
-    Device->DispatchTable.freeMemory(Heap->Owner->Backing.DeviceMemory, nullptr);
+    const vkb::DispatchTable &Fn = Heap->Owner->State->DispatchTable;
+    const backing_buffer &Backing = Heap->Owner->Backing;
+    if(Backing.Mapped) Fn.unmapMemory(Backing.DeviceMemory);
+    Fn.destroyBuffer(Backing.Handle, nullptr);
+    Fn.freeMemory(Backing.DeviceMemory, nullptr);
     delete Heap->Owner;
-    Heap->Owner = nullptr;
+    *Heap = {};
 }
 
 texture *CreateTexture(command_buffer *Commands, const texture_desc *Desc)
@@ -1122,6 +1199,7 @@ texture *CreateTexture(command_buffer *Commands, const texture_desc *Desc)
     assert(Desc->Format != format::FORMAT_UNDEFINED && Desc->Usage != texture_usage::TEXTURE_USAGE_NONE);
 
     device *Device = Commands->State;
+    const vkb::DispatchTable &Fn = Device->DispatchTable;
     texture *Texture = new texture{
         .State = Device,
         .Width = Desc->Width,
@@ -1141,9 +1219,9 @@ texture *CreateTexture(command_buffer *Commands, const texture_desc *Desc)
         .usage = ToVk(Desc->Usage),
         .initialLayout = VK_IMAGE_LAYOUT_UNDEFINED,
     };
-    if(const VkResult Ret = Device->DispatchTable.createImage(&ImageInfo, nullptr, &Texture->Image); Ret != VK_SUCCESS)
+    if(const VkResult Ret = Fn.createImage(&ImageInfo, nullptr, &Texture->Image); Ret != VK_SUCCESS)
     {
-        fprintf(stderr, "leis: CreateTexture createImage failed %s\n", ToString(Ret));
+        fprintf(stderr, "leis: CreateTexture: createImage failed: %s\n", ToString(Ret));
         DestroyTexture(Texture);
         return nullptr;
     }
@@ -1160,9 +1238,9 @@ texture *CreateTexture(command_buffer *Commands, const texture_desc *Desc)
         .format = ImageInfo.format,
         .subresourceRange = {.aspectMask = AspectOf(Desc->Format), .levelCount = VK_REMAINING_MIP_LEVELS, .layerCount = VK_REMAINING_ARRAY_LAYERS},
     };
-    if(const VkResult Ret = Device->DispatchTable.createImageView(&ViewInfo, nullptr, &Texture->View); Ret != VK_SUCCESS)
+    if(const VkResult Ret = Fn.createImageView(&ViewInfo, nullptr, &Texture->View); Ret != VK_SUCCESS)
     {
-        fprintf(stderr, "leis: CreateTexture createImageView failed %s\n", ToString(Ret));
+        fprintf(stderr, "leis: CreateTexture: createImageView failed: %s\n", ToString(Ret));
         DestroyTexture(Texture);
         return nullptr;
     }
@@ -1172,9 +1250,10 @@ texture *CreateTexture(command_buffer *Commands, const texture_desc *Desc)
 void DestroyTexture(texture *Texture)
 {
     if(!Texture) return;
-    Texture->State->DispatchTable.destroyImageView(Texture->View, nullptr);
-    Texture->State->DispatchTable.destroyImage(Texture->Image, nullptr);
-    Texture->State->DispatchTable.freeMemory(Texture->Memory, nullptr);
+    const vkb::DispatchTable &Fn = Texture->State->DispatchTable;
+    Fn.destroyImageView(Texture->View, nullptr);
+    Fn.destroyImage(Texture->Image, nullptr);
+    Fn.freeMemory(Texture->Memory, nullptr);
     delete Texture;
 }
 
@@ -1194,13 +1273,16 @@ texture_descriptor_heap *CreateTextureDescriptorHeap(device *Device, u32 Capacit
 void DestroyTextureDescriptorHeap(texture_descriptor_heap *Heap)
 {
     if(!Heap) return;
-    Heap->State->DispatchTable.destroyDescriptorPool(Heap->Pool, nullptr);
+    const vkb::DispatchTable &Fn = Heap->State->DispatchTable;
+    Fn.destroyDescriptorPool(Heap->Pool, nullptr);
     delete Heap;
 }
 
 void WriteTextureDescriptor(texture_descriptor_heap *Heap, u32 Index, const texture *Texture)
 {
     assert(Index < Heap->Capacity);
+    assert(Texture && Texture->View);
+    const vkb::DispatchTable &Fn = Heap->State->DispatchTable;
     const VkDescriptorImageInfo ImageInfo = {.imageView = Texture->View, .imageLayout = VK_IMAGE_LAYOUT_GENERAL};
     const VkWriteDescriptorSet Write = {
         .sType = VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET,
@@ -1210,7 +1292,7 @@ void WriteTextureDescriptor(texture_descriptor_heap *Heap, u32 Index, const text
         .descriptorType = VK_DESCRIPTOR_TYPE_SAMPLED_IMAGE,
         .pImageInfo = &ImageInfo,
     };
-    Heap->State->DispatchTable.updateDescriptorSets(1, &Write, 0, nullptr);
+    Fn.updateDescriptorSets(1, &Write, 0, nullptr);
 }
 
 sampler_descriptor_heap *CreateSamplerDescriptorHeap(device *Device, u32 Capacity)
@@ -1228,7 +1310,7 @@ sampler_descriptor_heap *CreateSamplerDescriptorHeap(device *Device, u32 Capacit
 void DestroySamplerDescriptorHeap(sampler_descriptor_heap *Heap)
 {
     if(!Heap) return;
-    vkb::DispatchTable &Fn = Heap->State->DispatchTable;
+    const vkb::DispatchTable &Fn = Heap->State->DispatchTable;
     Fn.destroyDescriptorPool(Heap->Pool, nullptr);
     for(u32 Index = 0; Index < MAX_SAMPLER_DESCRIPTORS; ++Index)
     {
@@ -1240,7 +1322,9 @@ void DestroySamplerDescriptorHeap(sampler_descriptor_heap *Heap)
 void WriteSamplerDescriptor(sampler_descriptor_heap *Heap, u32 Index, const sampler_desc *Desc)
 {
     assert(Index < Heap->Capacity);
-    Heap->State->DispatchTable.destroySampler(Heap->Samplers[Index], nullptr);
+    const vkb::DispatchTable &Fn = Heap->State->DispatchTable;
+    Fn.destroySampler(Heap->Samplers[Index], nullptr);
+    Heap->Samplers[Index] = VK_NULL_HANDLE;
     const VkSamplerCreateInfo SamplerInfo = {
         .sType = VK_STRUCTURE_TYPE_SAMPLER_CREATE_INFO,
         .magFilter = ToVk(Desc->MagFilter),
@@ -1251,9 +1335,10 @@ void WriteSamplerDescriptor(sampler_descriptor_heap *Heap, u32 Index, const samp
         .addressModeW = ToVk(Desc->AddressW),
         .maxLod = VK_LOD_CLAMP_NONE,
     };
-    if(const VkResult Ret = Heap->State->DispatchTable.createSampler(&SamplerInfo, nullptr, &Heap->Samplers[Index]); Ret != VK_SUCCESS)
+    if(const VkResult Ret = Fn.createSampler(&SamplerInfo, nullptr, &Heap->Samplers[Index]); Ret != VK_SUCCESS)
     {
-        fprintf(stderr, "leis: WriteSamplerDescriptor createSampler failed %s\n", ToString(Ret));
+        fprintf(stderr, "leis: WriteSamplerDescriptor: createSampler failed: %s\n", ToString(Ret));
+        Heap->Samplers[Index] = VK_NULL_HANDLE;
         return;
     }
     const VkDescriptorImageInfo ImageInfo = {.sampler = Heap->Samplers[Index]};
@@ -1265,14 +1350,14 @@ void WriteSamplerDescriptor(sampler_descriptor_heap *Heap, u32 Index, const samp
         .descriptorType = VK_DESCRIPTOR_TYPE_SAMPLER,
         .pImageInfo = &ImageInfo,
     };
-    Heap->State->DispatchTable.updateDescriptorSets(1, &Write, 0, nullptr);
+    Fn.updateDescriptorSets(1, &Write, 0, nullptr);
 }
 
 command_buffer *BeginCommands(command_pool *Pool)
 {
     assert(Pool && Pool->State && Pool->Handle);
     device *Device = Pool->State;
-    vkb::DispatchTable &Fn = Device->DispatchTable;
+    const vkb::DispatchTable &Fn = Device->DispatchTable;
 
     command_buffer *Commands = Pool->NextBuffer;
     if(Commands)
@@ -1309,13 +1394,14 @@ command_buffer *BeginCommands(command_pool *Pool)
 
 void EndCommands(command_buffer *Commands)
 {
-    device *Device = Commands->State;
-    vkb::DispatchTable &Fn = Device->DispatchTable;
+    assert(Commands && !Commands->Ended);
+    const device *Device = Commands->State;
+    const vkb::DispatchTable &Fn = Device->DispatchTable;
 
     if(Commands->Presents)
     {
-        VkImage Image = Device->SwapchainImages[Device->ImageIndex];
         assert(Device->SwapchainImageRendered && "acquired swapchain image was never rendered to");
+        const VkImage Image = Device->SwapchainImages[Device->ImageIndex];
         TransitionImage(Commands, Image, AspectOf(Device->SwapchainFormat), IMAGE_BARRIER_SWAPCHAIN_TO_PRESENT);
     }
     AssertVK(Fn.endCommandBuffer(Commands->Handle));
@@ -1326,14 +1412,15 @@ void BeginRendering(command_buffer *Commands, const rendering_desc *Desc)
 {
     assert(Desc->ColorCount <= MAX_COLOR_ATTACHMENTS);
     device *Device = Commands->State;
-    vkb::DispatchTable &Fn = Device->DispatchTable;
+    const vkb::DispatchTable &Fn = Device->DispatchTable;
     const u32 ImageIndex = Device->ImageIndex;
 
     VkRenderingAttachmentInfo ColorAttachments[MAX_COLOR_ATTACHMENTS];
     for(u32 Index = 0; Index < Desc->ColorCount; ++Index)
     {
         const color_attachment &Color = Desc->Colors[Index];
-        VkImageView ColorView = Color.Target ? Color.Target->View : Device->SwapchainViews[ImageIndex];
+        assert((Color.Target || Commands->Presents) && "rendering to the swapchain needs Acquire first");
+        const VkImageView ColorView = Color.Target ? Color.Target->View : Device->SwapchainViews[ImageIndex];
         if(!Color.Target && !Device->SwapchainImageRendered)
         {
             TransitionImage(Commands, Device->SwapchainImages[ImageIndex], AspectOf(Device->SwapchainFormat), IMAGE_BARRIER_SWAPCHAIN_TO_RENDER);
@@ -1351,7 +1438,7 @@ void BeginRendering(command_buffer *Commands, const rendering_desc *Desc)
 
     const depth_attachment &Depth = Desc->Depth;
     VkRenderingAttachmentInfo DepthAttachment = {.sType = VK_STRUCTURE_TYPE_RENDERING_ATTACHMENT_INFO};
-    if(Desc->Depth.Target)
+    if(Depth.Target)
     {
         DepthAttachment = {
             .sType = VK_STRUCTURE_TYPE_RENDERING_ATTACHMENT_INFO,
@@ -1363,8 +1450,16 @@ void BeginRendering(command_buffer *Commands, const rendering_desc *Desc)
         };
     }
 
-    const VkExtent2D Extent =
-        Desc->Colors[0].Target ? VkExtent2D{.width = Desc->Colors[0].Target->Width, .height = Desc->Colors[0].Target->Height} : Device->Swapchain.extent;
+    VkExtent2D Extent = Device->Swapchain.extent;
+    if(Desc->ColorCount > 0 && Desc->Colors[0].Target)
+    {
+        Extent = {.width = Desc->Colors[0].Target->Width, .height = Desc->Colors[0].Target->Height};
+    }
+    else if(Desc->ColorCount == 0 && Depth.Target)
+    {
+        Extent = {.width = Depth.Target->Width, .height = Depth.Target->Height};
+    }
+
     const VkRenderingInfo RenderingInfo = {
         .sType = VK_STRUCTURE_TYPE_RENDERING_INFO,
         .renderArea = {.offset = {0, 0}, .extent = Extent},
@@ -1383,57 +1478,51 @@ void BeginRendering(command_buffer *Commands, const rendering_desc *Desc)
 
 void EndRendering(command_buffer *Commands)
 {
-    device *Device = Commands->State;
-    vkb::DispatchTable &Fn = Device->DispatchTable;
+    const vkb::DispatchTable &Fn = Commands->State->DispatchTable;
     Fn.cmdEndRendering(Commands->Handle);
 }
 
 void BindPSO(command_buffer *Commands, const pso *PSO)
 {
-    device *Device = Commands->State;
-    vkb::DispatchTable &Fn = Device->DispatchTable;
+    assert(PSO && PSO->Handle);
+    const vkb::DispatchTable &Fn = Commands->State->DispatchTable;
     Fn.cmdBindPipeline(Commands->Handle, PSO->BindPoint, PSO->Handle);
 }
 
 void Draw(command_buffer *Commands, const void *Root, u32 RootSize, u32 VertexCount, u32 InstanceCount, u32 FirstVertex, u32 FirstInstance)
 {
-    device *Device = Commands->State;
-    vkb::DispatchTable &Fn = Device->DispatchTable;
-    if(RootSize) Fn.cmdPushConstants(Commands->Handle, Device->PipelineLayout, VK_SHADER_STAGE_ALL, 0, RootSize, Root);
+    const vkb::DispatchTable &Fn = Commands->State->DispatchTable;
+    PushRoot(Commands, Root, RootSize);
     Fn.cmdDraw(Commands->Handle, VertexCount, InstanceCount, FirstVertex, FirstInstance);
 }
 
 void DrawIndirect(command_buffer *Commands, const void *Root, u32 RootSize, const gpu_heap *Heap, const void *ArgsGpu)
 {
-    device *Device = Commands->State;
-    const vkb::DispatchTable &Fn = Device->DispatchTable;
-    if(RootSize) Fn.cmdPushConstants(Commands->Handle, Device->PipelineLayout, VK_SHADER_STAGE_ALL, 0, RootSize, Root);
+    const vkb::DispatchTable &Fn = Commands->State->DispatchTable;
+    PushRoot(Commands, Root, RootSize);
     const u64 Offset = HeapOffset(Heap, ArgsGpu, sizeof(VkDrawIndirectCommand));
     Fn.cmdDrawIndirect(Commands->Handle, Heap->Owner->Backing.Handle, Offset, 1, sizeof(VkDrawIndirectCommand));
 }
 
 void Dispatch(command_buffer *Commands, const void *Root, u32 RootSize, u32 GroupCountX, u32 GroupCountY, u32 GroupCountZ)
 {
-    device *Device = Commands->State;
-    const vkb::DispatchTable &Fn = Device->DispatchTable;
-    if(RootSize) Fn.cmdPushConstants(Commands->Handle, Device->PipelineLayout, VK_SHADER_STAGE_ALL, 0, RootSize, Root);
+    const vkb::DispatchTable &Fn = Commands->State->DispatchTable;
+    PushRoot(Commands, Root, RootSize);
     Fn.cmdDispatch(Commands->Handle, GroupCountX, GroupCountY, GroupCountZ);
 }
 
 void DispatchIndirect(command_buffer *Commands, const void *Root, u32 RootSize, const gpu_heap *Heap, const void *ArgsGpu)
 {
-    device *Device = Commands->State;
-    const vkb::DispatchTable &Fn = Device->DispatchTable;
-    if(RootSize) Fn.cmdPushConstants(Commands->Handle, Device->PipelineLayout, VK_SHADER_STAGE_ALL, 0, RootSize, Root);
+    const vkb::DispatchTable &Fn = Commands->State->DispatchTable;
+    PushRoot(Commands, Root, RootSize);
     const u64 Offset = HeapOffset(Heap, ArgsGpu, sizeof(VkDispatchIndirectCommand));
     Fn.cmdDispatchIndirect(Commands->Handle, Heap->Owner->Backing.Handle, Offset);
 }
 
 void Barrier(command_buffer *Commands)
 {
-    device *Device = Commands->State;
-    vkb::DispatchTable &Fn = Device->DispatchTable;
-    const VkMemoryBarrier2 Barrier = {
+    const vkb::DispatchTable &Fn = Commands->State->DispatchTable;
+    const VkMemoryBarrier2 MemoryBarrier = {
         .sType = VK_STRUCTURE_TYPE_MEMORY_BARRIER_2,
         .srcStageMask = VK_PIPELINE_STAGE_2_ALL_COMMANDS_BIT,
         .srcAccessMask = VK_ACCESS_2_MEMORY_WRITE_BIT,
@@ -1443,14 +1532,15 @@ void Barrier(command_buffer *Commands)
     const VkDependencyInfo DependencyInfo = {
         .sType = VK_STRUCTURE_TYPE_DEPENDENCY_INFO,
         .memoryBarrierCount = 1,
-        .pMemoryBarriers = &Barrier,
+        .pMemoryBarriers = &MemoryBarrier,
     };
     Fn.cmdPipelineBarrier2(Commands->Handle, &DependencyInfo);
 }
 
 void CopyMemoryToTexture(command_buffer *Commands, const gpu_heap *Heap, const void *SrcGpu, texture *Dst)
 {
-    const u64 ByteCount = (u64)Dst->Width * Dst->Height * 4;
+    const vkb::DispatchTable &Fn = Commands->State->DispatchTable;
+    const u64 ByteCount = (u64)Dst->Width * Dst->Height * BytesPerPixel(Dst->Format);
     const u64 Offset = HeapOffset(Heap, SrcGpu, ByteCount);
 
     const VkBufferImageCopy2 Region = {
@@ -1469,22 +1559,23 @@ void CopyMemoryToTexture(command_buffer *Commands, const gpu_heap *Heap, const v
         .regionCount = 1,
         .pRegions = &Region,
     };
-    vkb::DispatchTable &Fn = Commands->State->DispatchTable;
     Fn.cmdCopyBufferToImage2(Commands->Handle, &Info);
 }
 
-void SetTextureDescriptorHeap(command_buffer *Commands, texture_descriptor_heap *Heap)
+void SetTextureDescriptorHeap(command_buffer *Commands, const texture_descriptor_heap *Heap)
 {
-    vkb::DispatchTable &Fn = Commands->State->DispatchTable;
-    Fn.cmdBindDescriptorSets(Commands->Handle, VK_PIPELINE_BIND_POINT_GRAPHICS, Commands->State->PipelineLayout, 0, 1, &Heap->Set, 0, nullptr);
-    Fn.cmdBindDescriptorSets(Commands->Handle, VK_PIPELINE_BIND_POINT_COMPUTE, Commands->State->PipelineLayout, 0, 1, &Heap->Set, 0, nullptr);
+    const device *Device = Commands->State;
+    const vkb::DispatchTable &Fn = Device->DispatchTable;
+    Fn.cmdBindDescriptorSets(Commands->Handle, VK_PIPELINE_BIND_POINT_GRAPHICS, Device->PipelineLayout, TEXTURE_SET, 1, &Heap->Set, 0, nullptr);
+    Fn.cmdBindDescriptorSets(Commands->Handle, VK_PIPELINE_BIND_POINT_COMPUTE, Device->PipelineLayout, TEXTURE_SET, 1, &Heap->Set, 0, nullptr);
 }
 
-void SetSamplerDescriptorHeap(command_buffer *Commands, sampler_descriptor_heap *Heap)
+void SetSamplerDescriptorHeap(command_buffer *Commands, const sampler_descriptor_heap *Heap)
 {
-    vkb::DispatchTable &Fn = Commands->State->DispatchTable;
-    Fn.cmdBindDescriptorSets(Commands->Handle, VK_PIPELINE_BIND_POINT_GRAPHICS, Commands->State->PipelineLayout, 1, 1, &Heap->Set, 0, nullptr);
-    Fn.cmdBindDescriptorSets(Commands->Handle, VK_PIPELINE_BIND_POINT_COMPUTE, Commands->State->PipelineLayout, 1, 1, &Heap->Set, 0, nullptr);
+    const device *Device = Commands->State;
+    const vkb::DispatchTable &Fn = Device->DispatchTable;
+    Fn.cmdBindDescriptorSets(Commands->Handle, VK_PIPELINE_BIND_POINT_GRAPHICS, Device->PipelineLayout, SAMPLER_SET, 1, &Heap->Set, 0, nullptr);
+    Fn.cmdBindDescriptorSets(Commands->Handle, VK_PIPELINE_BIND_POINT_COMPUTE, Device->PipelineLayout, SAMPLER_SET, 1, &Heap->Set, 0, nullptr);
 }
 
 bool Acquire(command_buffer *Commands)
@@ -1492,16 +1583,21 @@ bool Acquire(command_buffer *Commands)
     assert(Commands && !Commands->Ended && !Commands->Presents);
 
     device *Device = Commands->State;
-    vkb::DispatchTable &Fn = Device->DispatchTable;
-    vkb::Swapchain &Swapchain = Device->Swapchain;
+    const vkb::DispatchTable &Fn = Device->DispatchTable;
+    const vkb::Swapchain &Swapchain = Device->Swapchain;
     present_context &Ctx = Device->PresentContexts[Device->NextPresentContext];
 
     VkSurfaceCapabilitiesKHR Capabilities = {};
-    Device->InstanceDispatchTable.getPhysicalDeviceSurfaceCapabilitiesKHR(Device->PhysicalDevice.physical_device, Device->Surface, &Capabilities);
-    if(Capabilities.currentExtent.width == 0 || Capabilities.currentExtent.height == 0) return false;
+    if(const VkResult Ret = Device->InstanceDispatchTable.getPhysicalDeviceSurfaceCapabilitiesKHR(Device->PhysicalDevice.physical_device, Device->Surface, &Capabilities);
+        Ret != VK_SUCCESS)
+    {
+        fprintf(stderr, "leis: Acquire: getPhysicalDeviceSurfaceCapabilitiesKHR failed: %s\n", ToString(Ret));
+        return false;
+    }
+    const VkExtent2D CurrentExtent = Capabilities.currentExtent;
+    if(CurrentExtent.width == 0 || CurrentExtent.height == 0) return false;
 
     const VkExtent2D Extent = Swapchain.extent;
-    const VkExtent2D CurrentExtent = Capabilities.currentExtent;
     if(!Swapchain.swapchain || Device->SwapchainRecreate || CurrentExtent.width != Extent.width || CurrentExtent.height != Extent.height)
     {
         if(!RecreateSwapchain(Device)) return false;
@@ -1512,7 +1608,7 @@ bool Acquire(command_buffer *Commands)
         AssertVK(Fn.waitForFences(1, &Ctx.Presented, VK_TRUE, ~0ull));
         Ctx.PresentPending = false;
     }
-    VkResult Ret = Fn.acquireNextImageKHR(Swapchain.swapchain, ~0ull, Ctx.Acquired, VK_NULL_HANDLE, &Device->ImageIndex);
+    const VkResult Ret = Fn.acquireNextImageKHR(Swapchain.swapchain, ~0ull, Ctx.Acquired, VK_NULL_HANDLE, &Device->ImageIndex);
     if(Ret == VK_ERROR_OUT_OF_DATE_KHR)
     {
         Device->SwapchainRecreate = true;
@@ -1520,7 +1616,7 @@ bool Acquire(command_buffer *Commands)
     }
     if(Ret != VK_SUCCESS && Ret != VK_SUBOPTIMAL_KHR)
     {
-        fprintf(stderr, "leis: acquireNextImageKHR %s\n", ToString(Ret));
+        fprintf(stderr, "leis: Acquire: acquireNextImageKHR failed: %s\n", ToString(Ret));
         return false;
     }
     if(Ret == VK_SUBOPTIMAL_KHR) Device->SwapchainRecreate = true;
@@ -1533,18 +1629,20 @@ bool Acquire(command_buffer *Commands)
 
 void Submit(const submit_desc *Desc)
 {
+    assert(Desc && Desc->Commands);
     assert(!Desc->Commands->Presents && "swapchain commands must use SubmitAndPresent");
     SubmitCommands(Desc, VK_NULL_HANDLE, VK_NULL_HANDLE);
 }
 
 void SubmitAndPresent(const submit_desc *Desc)
 {
+    assert(Desc && Desc->Commands);
     command_buffer *Commands = Desc->Commands;
-    assert(Commands->Presents && "SubmitAndPresent needs the buffer passed to Acquired");
+    assert(Commands->Presents && "SubmitAndPresent needs the buffer passed to Acquire");
 
     device *Device = Commands->State;
-    vkb::Swapchain &Swapchain = Device->Swapchain;
-    vkb::DispatchTable &Fn = Device->DispatchTable;
+    const vkb::DispatchTable &Fn = Device->DispatchTable;
+    const vkb::Swapchain &Swapchain = Device->Swapchain;
     present_context &Ctx = Device->PresentContexts[Device->NextPresentContext];
 
     AssertVK(Fn.resetFences(1, &Ctx.Presented));
@@ -1565,8 +1663,15 @@ void SubmitAndPresent(const submit_desc *Desc)
         .pSwapchains = &Swapchain.swapchain,
         .pImageIndices = &Device->ImageIndex,
     };
-    const VkResult Ret = Device->DispatchTable.queuePresentKHR(Device->Queue, &PresentInfo);
-    if(Ret == VK_ERROR_OUT_OF_DATE_KHR || Ret == VK_SUBOPTIMAL_KHR) Device->SwapchainRecreate = true;
+    const VkResult Ret = Fn.queuePresentKHR(Device->Queue, &PresentInfo);
+    if(Ret == VK_ERROR_OUT_OF_DATE_KHR || Ret == VK_SUBOPTIMAL_KHR)
+    {
+        Device->SwapchainRecreate = true;
+    }
+    else if(Ret != VK_SUCCESS)
+    {
+        fprintf(stderr, "leis: SubmitAndPresent: queuePresentKHR failed: %s\n", ToString(Ret));
+    }
     Ctx.PresentPending = true;
     Device->SwapchainAcquired = false;
     Device->NextPresentContext = (Device->NextPresentContext + 1) % Device->PresentContextCount;

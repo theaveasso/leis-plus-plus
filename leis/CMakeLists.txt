@@ -1,9 +1,4 @@
-add_library(
-    leis
-    STATIC
-    include/leis/leis.h
-    src/leis.cpp
-)
+add_library(leis STATIC include/leis/leis.h src/config.h src/leis.cpp)
 add_library(leis::leis ALIAS leis)
 
 target_include_directories(leis PUBLIC ${CMAKE_CURRENT_SOURCE_DIR}/include)
