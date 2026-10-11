@@ -240,6 +240,7 @@ void BindPSO(command_buffer *Commands, const pso *PSO);
 void Draw(command_buffer *Commands, const void *Root, u32 RootSize, u32 VertexCount, u32 InstanceCount = 1, u32 FirstVertex = 0, u32 FirstInstance = 0);
 void DrawIndirect(command_buffer *Commands, const void *Root, u32 RootSize, const gpu_heap *Heap, const void *ArgsGpu);
 void Dispatch(command_buffer *Commands, const void *Root, u32 RootSize, u32 GroupCountX, u32 GroupCountY = 1, u32 GroupCountZ = 1);
+void DispatchIndirect(command_buffer *Commands, const void *Root, u32 RootSize, const gpu_heap *Heap, const void *ArgsGpu);
 void Barrier(command_buffer *Commands);
 
 void CopyMemoryToTexture(command_buffer *Commands, const gpu_heap *Heap, const void *SrcGpu, texture *Dst);
@@ -266,5 +267,12 @@ void Dispatch(command_buffer *Commands, const T &Root, u32 GroupCountX, u32 Grou
 {
     static_assert(sizeof(T) % 4 == 0 && sizeof(T) <= MAX_ROOT_SIZE);
     Dispatch(Commands, &Root, sizeof(T), GroupCountX, GroupCountY, GroupCountZ);
+}
+
+template<typename T>
+void DispatchIndirect(command_buffer *Commands, const T &Root, const gpu_heap *Heap, const void *ArgsGpu)
+{
+    static_assert(sizeof(T) % 4 == 0 && sizeof(T) <= MAX_ROOT_SIZE);
+    DispatchIndirect(Commands, &Root, sizeof(T), Heap, ArgsGpu);
 }
 } // namespace leis

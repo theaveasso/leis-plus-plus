@@ -1405,7 +1405,7 @@ void Draw(command_buffer *Commands, const void *Root, u32 RootSize, u32 VertexCo
 void DrawIndirect(command_buffer *Commands, const void *Root, u32 RootSize, const gpu_heap *Heap, const void *ArgsGpu)
 {
     device *Device = Commands->State;
-    vkb::DispatchTable &Fn = Device->DispatchTable;
+    const vkb::DispatchTable &Fn = Device->DispatchTable;
     if(RootSize) Fn.cmdPushConstants(Commands->Handle, Device->PipelineLayout, VK_SHADER_STAGE_ALL, 0, RootSize, Root);
     const u64 Offset = HeapOffset(Heap, ArgsGpu, sizeof(VkDrawIndirectCommand));
     Fn.cmdDrawIndirect(Commands->Handle, Heap->Owner->Backing.Handle, Offset, 1, sizeof(VkDrawIndirectCommand));
@@ -1414,8 +1414,18 @@ void DrawIndirect(command_buffer *Commands, const void *Root, u32 RootSize, cons
 void Dispatch(command_buffer *Commands, const void *Root, u32 RootSize, u32 GroupCountX, u32 GroupCountY, u32 GroupCountZ)
 {
     device *Device = Commands->State;
-    if(RootSize) Device->DispatchTable.cmdPushConstants(Commands->Handle, Device->PipelineLayout, VK_SHADER_STAGE_ALL, 0, RootSize, Root);
-    Device->DispatchTable.cmdDispatch(Commands->Handle, GroupCountX, GroupCountY, GroupCountZ);
+    const vkb::DispatchTable &Fn = Device->DispatchTable;
+    if(RootSize) Fn.cmdPushConstants(Commands->Handle, Device->PipelineLayout, VK_SHADER_STAGE_ALL, 0, RootSize, Root);
+    Fn.cmdDispatch(Commands->Handle, GroupCountX, GroupCountY, GroupCountZ);
+}
+
+void DispatchIndirect(command_buffer *Commands, const void *Root, u32 RootSize, const gpu_heap *Heap, const void *ArgsGpu)
+{
+    device *Device = Commands->State;
+    const vkb::DispatchTable &Fn = Device->DispatchTable;
+    if(RootSize) Fn.cmdPushConstants(Commands->Handle, Device->PipelineLayout, VK_SHADER_STAGE_ALL, 0, RootSize, Root);
+    const u64 Offset = HeapOffset(Heap, ArgsGpu, sizeof(VkDispatchIndirectCommand));
+    Fn.cmdDispatchIndirect(Commands->Handle, Heap->Owner->Backing.Handle, Offset);
 }
 
 void Barrier(command_buffer *Commands)
