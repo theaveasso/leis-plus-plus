@@ -173,6 +173,15 @@ static constexpr image_barrier IMAGE_BARRIER_SWAPCHAIN_TO_PRESENT = {
     .NewLayout = VK_IMAGE_LAYOUT_PRESENT_SRC_KHR,
 };
 
+static u64 HeapOffset(const gpu_heap *Heap, const void *Gpu, u64 ByteCount)
+{
+    assert((umm)Gpu >= (umm)Heap->Range.Gpu);
+    const u64 Offset = (umm)Gpu - (umm)Heap->Range.Gpu;
+    assert(Offset % 4 == 0);
+    assert(Offset + ByteCount <= Heap->Range.Count);
+    return Offset;
+}
+
 device *AbortDeviceInit(device *Device)
 {
     delete Device;
@@ -1398,11 +1407,7 @@ void DrawIndirect(command_buffer *Commands, const void *Root, u32 RootSize, cons
     device *Device = Commands->State;
     vkb::DispatchTable &Fn = Device->DispatchTable;
     if(RootSize) Fn.cmdPushConstants(Commands->Handle, Device->PipelineLayout, VK_SHADER_STAGE_ALL, 0, RootSize, Root);
-    const umm Start = (umm)Heap->Range.Gpu;
-    const umm Address = (umm)ArgsGpu;
-    const u64 Offset = Address - Start;
-    assert(Address >= Start && Offset % 4 == 0);
-    assert(Offset + sizeof(VkDrawIndirectCommand) <= Heap->Range.Count);
+    const u64 Offset = HeapOffset(Heap, ArgsGpu, sizeof(VkDrawIndirectCommand));
     Fn.cmdDrawIndirect(Commands->Handle, Heap->Owner->Backing.Handle, Offset, 1, sizeof(VkDrawIndirectCommand));
 }
 
@@ -1434,11 +1439,8 @@ void Barrier(command_buffer *Commands)
 
 void CopyMemoryToTexture(command_buffer *Commands, const gpu_heap *Heap, const void *SrcGpu, texture *Dst)
 {
-    const umm Start = (umm)Heap->Range.Gpu;
-    const umm Address = (umm)SrcGpu;
-    const u64 Offset = Address - Start;
     const u64 ByteCount = (u64)Dst->Width * Dst->Height * 4;
-    assert(Address >= Start && Offset + ByteCount <= Heap->Range.Count);
+    const u64 Offset = HeapOffset(Heap, SrcGpu, ByteCount);
 
     const VkBufferImageCopy2 Region = {
         .sType = VK_STRUCTURE_TYPE_BUFFER_IMAGE_COPY_2,
