@@ -138,6 +138,41 @@ struct gpu_heap_owner
 
 namespace
 {
+struct image_barrier
+{
+    VkPipelineStageFlags2 SrcStage;
+    VkAccessFlags2 SrcAccess;
+    VkPipelineStageFlags2 DstStage;
+    VkAccessFlags2 DstAccess;
+    VkImageLayout OldLayout;
+    VkImageLayout NewLayout;
+};
+
+static constexpr image_barrier IMAGE_BARRIER_TEXTURE_INIT = {
+    .SrcStage = VK_PIPELINE_STAGE_2_NONE,
+    .SrcAccess = VK_ACCESS_2_NONE,
+    .DstStage = VK_PIPELINE_STAGE_2_ALL_COMMANDS_BIT,
+    .DstAccess = VK_ACCESS_2_MEMORY_READ_BIT | VK_ACCESS_2_MEMORY_WRITE_BIT,
+    .OldLayout = VK_IMAGE_LAYOUT_UNDEFINED,
+    .NewLayout = VK_IMAGE_LAYOUT_GENERAL,
+};
+static constexpr image_barrier IMAGE_BARRIER_SWAPCHAIN_TO_RENDER = {
+    .SrcStage = VK_PIPELINE_STAGE_2_COLOR_ATTACHMENT_OUTPUT_BIT,
+    .SrcAccess = VK_ACCESS_2_NONE,
+    .DstStage = VK_PIPELINE_STAGE_2_COLOR_ATTACHMENT_OUTPUT_BIT,
+    .DstAccess = VK_ACCESS_2_COLOR_ATTACHMENT_WRITE_BIT,
+    .OldLayout = VK_IMAGE_LAYOUT_UNDEFINED,
+    .NewLayout = VK_IMAGE_LAYOUT_GENERAL,
+};
+static constexpr image_barrier IMAGE_BARRIER_SWAPCHAIN_TO_PRESENT = {
+    .SrcStage = VK_PIPELINE_STAGE_2_COLOR_ATTACHMENT_OUTPUT_BIT,
+    .SrcAccess = VK_ACCESS_2_COLOR_ATTACHMENT_WRITE_BIT,
+    .DstStage = VK_PIPELINE_STAGE_2_NONE,
+    .DstAccess = VK_ACCESS_2_NONE,
+    .OldLayout = VK_IMAGE_LAYOUT_GENERAL,
+    .NewLayout = VK_IMAGE_LAYOUT_PRESENT_SRC_KHR,
+};
+
 device *AbortDeviceInit(device *Device)
 {
     delete Device;
@@ -524,28 +559,34 @@ bool RecreateSwapchain(device *Device)
     return true;
 }
 
-void TransitionImage(command_buffer *Commands, VkImage Image, VkImageAspectFlags Aspect, VkImageLayout OldLayout, VkImageLayout NewLayout)
+void TransitionImage(command_buffer *Commands, VkImage Image, VkImageAspectFlags Aspect, const image_barrier &Desc)
 {
-    const VkImageMemoryBarrier2 Barrier = {
+    device *Device = Commands->State;
+    vkb::DispatchTable &Fn = Device->DispatchTable;
+    const VkImageMemoryBarrier2 Barrier2 = {
         .sType = VK_STRUCTURE_TYPE_IMAGE_MEMORY_BARRIER_2,
-        .srcStageMask = VK_PIPELINE_STAGE_2_ALL_COMMANDS_BIT,
-        .srcAccessMask = VK_ACCESS_2_MEMORY_WRITE_BIT,
-        .dstStageMask = VK_PIPELINE_STAGE_2_ALL_COMMANDS_BIT,
-        .dstAccessMask = VK_ACCESS_2_MEMORY_READ_BIT | VK_ACCESS_2_MEMORY_WRITE_BIT,
-        .oldLayout = OldLayout,
-        .newLayout = NewLayout,
+        .srcStageMask = Desc.SrcStage,
+        .srcAccessMask = Desc.SrcAccess,
+        .dstStageMask = Desc.DstStage,
+        .dstAccessMask = Desc.DstAccess,
+        .oldLayout = Desc.OldLayout,
+        .newLayout = Desc.NewLayout,
         .srcQueueFamilyIndex = VK_QUEUE_FAMILY_IGNORED,
         .dstQueueFamilyIndex = VK_QUEUE_FAMILY_IGNORED,
         .image = Image,
-        .subresourceRange = {.aspectMask = Aspect, .levelCount = VK_REMAINING_MIP_LEVELS, .layerCount = VK_REMAINING_ARRAY_LAYERS},
+        .subresourceRange =
+            {
+                .aspectMask = Aspect,
+                .levelCount = VK_REMAINING_MIP_LEVELS,
+                .layerCount = VK_REMAINING_ARRAY_LAYERS,
+            },
     };
-
     const VkDependencyInfo DependencyInfo = {
         .sType = VK_STRUCTURE_TYPE_DEPENDENCY_INFO,
         .imageMemoryBarrierCount = 1,
-        .pImageMemoryBarriers = &Barrier,
+        .pImageMemoryBarriers = &Barrier2,
     };
-    Commands->State->DispatchTable.cmdPipelineBarrier2(Commands->Handle, &DependencyInfo);
+    Fn.cmdPipelineBarrier2(Commands->Handle, &DependencyInfo);
 }
 
 bool CreateBackingBuffer(device *Device, VkDeviceSize Size, VkBufferUsageFlags Usage, backing_buffer &Out)
@@ -1101,7 +1142,7 @@ texture *CreateTexture(command_buffer *Commands, const texture_desc *Desc)
         DestroyTexture(Texture);
         return nullptr;
     }
-    TransitionImage(Commands, Texture->Image, AspectOf(Desc->Format), VK_IMAGE_LAYOUT_UNDEFINED, VK_IMAGE_LAYOUT_GENERAL);
+    TransitionImage(Commands, Texture->Image, AspectOf(Desc->Format), IMAGE_BARRIER_TEXTURE_INIT);
     const VkImageViewCreateInfo ViewInfo = {
         .sType = VK_STRUCTURE_TYPE_IMAGE_VIEW_CREATE_INFO,
         .image = Texture->Image,
@@ -1264,7 +1305,8 @@ void EndCommands(command_buffer *Commands)
     if(Commands->Presents)
     {
         VkImage Image = Device->SwapchainImages[Device->ImageIndex];
-        TransitionImage(Commands, Image, AspectOf(Device->SwapchainFormat), VK_IMAGE_LAYOUT_GENERAL, VK_IMAGE_LAYOUT_PRESENT_SRC_KHR);
+        assert(Device->SwapchainImageRendered && "acquired swapchain image was never rendered to");
+        TransitionImage(Commands, Image, AspectOf(Device->SwapchainFormat), IMAGE_BARRIER_SWAPCHAIN_TO_PRESENT);
     }
     AssertVK(Fn.endCommandBuffer(Commands->Handle));
     Commands->Ended = true;
@@ -1283,10 +1325,9 @@ void BeginRendering(command_buffer *Commands, const rendering_desc *Desc)
         VkImageView ColorView = Color.Target ? Color.Target->View : Device->SwapchainViews[ImageIndex];
         if(!Color.Target && !Device->SwapchainImageRendered)
         {
-            VkImage Image = Device->SwapchainImages[ImageIndex];
-            TransitionImage(Commands, Image, AspectOf(Device->SwapchainFormat), VK_IMAGE_LAYOUT_UNDEFINED, VK_IMAGE_LAYOUT_GENERAL);
+            TransitionImage(Commands, Device->SwapchainImages[ImageIndex], AspectOf(Device->SwapchainFormat), IMAGE_BARRIER_SWAPCHAIN_TO_RENDER);
+            Device->SwapchainImageRendered = true;
         }
-
         ColorAttachments[Index] = {
             .sType = VK_STRUCTURE_TYPE_RENDERING_ATTACHMENT_INFO,
             .imageView = ColorView,
