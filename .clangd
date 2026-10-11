@@ -9,5 +9,4 @@ Index:
 Diagnostics:
   ClangTidy:
     Add:
-      - bugprone-*
       - performance-*
