@@ -17,8 +17,8 @@ f32 Random01(inout u32 Seed) {
 [numthreads(COMPUTE_GROUP_SIZE_X, 1, 1)]
 void CompMain(uint3 ThreadId : SV_DispatchThreadID) {
     u32 I = ThreadId.x;
+    if (I == 0) Root.DrawArgs.InstanceCount = 0;
     if (I >= Root.SpawnCount) return;
-    if (I == 0) Root.ArgsPtr->InstanceCount = 0;
     u32 Slot = (Root.SpawnHead + I) % MAX_PARTICLES;
     u32 Seed = Slot ^ asuint(Root.Time);
 

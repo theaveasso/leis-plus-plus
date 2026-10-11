@@ -82,6 +82,12 @@ int main()
                 .Time = Time,
             };
 
+            u32 SpawnGroups = (SpawnCount + COMPUTE_GROUP_SIZE_X - 1) / COMPUTE_GROUP_SIZE_X;
+            if(SpawnGroups == 0) SpawnGroups = 1;
+            leis::Barrier(Cmd);
+            leis::BindPSO(Cmd, App.SpawnPSO);
+            leis::Dispatch(Cmd, Root, SpawnGroups);
+
             const u32 AllGroups = (MAX_PARTICLES + COMPUTE_GROUP_SIZE_X - 1) / COMPUTE_GROUP_SIZE_X;
             leis::Barrier(Cmd);
             leis::BindPSO(Cmd, App.CompactPSO);
