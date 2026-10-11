@@ -10,12 +10,6 @@
 constexpr int WINDOW_WIDTH = 1280;
 constexpr int WINDOW_HEIGHT = 720;
 
-// static f32 RandomRange(f32 Min, f32 Max)
-// {
-//     const f32 T = (f32)rand() / ((f32)RAND_MAX + 1.0f);
-//     return Min + (Max - Min) * T;
-// }
-//
 struct app
 {
     leis::window *Window = nullptr;
@@ -23,6 +17,8 @@ struct app
     leis::gpu_heap Heap = {};
     leis::command_pool *Pools[2] = {};
     leis::timeline_point Completion = {};
+    leis::pso *CompactPSO = nullptr;
+    leis::pso *BuildArgsPSO = nullptr;
     leis::pso *SpawnPSO = nullptr;
     leis::pso *ComputePSO = nullptr;
     leis::pso *GraphicsPSO = nullptr;
@@ -43,8 +39,11 @@ int main()
 
         leis::gpu_cpu_range<u32> AliveList = leis::Allocate<u32>(&App.Heap, &Offset, MAX_PARTICLES);
 
-        leis::gpu_cpu_range<draw_args> Args = leis::Allocate<draw_args>(&App.Heap, &Offset, 1);
-        Args.Cpu[0] = {.VertexCount = 6, .InstanceCount = 0, .FirstVertex = 0, .FirstInstance = 0};
+        leis::gpu_cpu_range<dispatch_args> DispatchArgs = leis::Allocate<dispatch_args>(&App.Heap, &Offset, 1);
+        DispatchArgs.Cpu[0] = {.X = 0, .Y = 0, .Z = 0};
+
+        leis::gpu_cpu_range<draw_args> DrawArgs = leis::Allocate<draw_args>(&App.Heap, &Offset, 1);
+        DrawArgs.Cpu[0] = {.VertexCount = 6, .InstanceCount = 0, .FirstVertex = 0, .FirstInstance = 0};
 
         const f32 Dt = 1.0f / 60;
         f32 Time = 0, SpawnAccum = 0;
@@ -72,7 +71,8 @@ int main()
             particle_root Root = {
                 .ParticlePtr = Particles.Gpu,
                 .AliveListPtr = AliveList.Gpu,
-                .ArgsPtr = Args.Gpu,
+                .DispatchArgs = DispatchArgs.Gpu,
+                .DrawArgs = DrawArgs.Gpu,
                 .Count = MAX_PARTICLES,
                 .Dt = Dt,
                 .Aspect = (f32)Width / (f32)Height,
@@ -82,21 +82,24 @@ int main()
                 .Time = Time,
             };
 
+            const u32 AllGroups = (MAX_PARTICLES + COMPUTE_GROUP_SIZE_X - 1) / COMPUTE_GROUP_SIZE_X;
             leis::Barrier(Cmd);
-            const u32 SpawnGroups = SpawnCount > 0 ? (SpawnCount + COMPUTE_GROUP_SIZE_X - 1) / COMPUTE_GROUP_SIZE_X : 1;
-            leis::BindPSO(Cmd, App.SpawnPSO);
-            leis::Dispatch(Cmd, Root, SpawnGroups);
-            leis::Barrier(Cmd);
+            leis::BindPSO(Cmd, App.CompactPSO);
+            leis::Dispatch(Cmd, Root, AllGroups);
 
-            const u32 UpdateGroups = (MAX_PARTICLES + COMPUTE_GROUP_SIZE_X - 1) / COMPUTE_GROUP_SIZE_X;
+            leis::Barrier(Cmd);
+            leis::BindPSO(Cmd, App.BuildArgsPSO);
+            leis::Dispatch(Cmd, Root, 1);
+
+            leis::Barrier(Cmd);
             leis::BindPSO(Cmd, App.ComputePSO);
-            leis::Dispatch(Cmd, Root, UpdateGroups);
+            leis::DispatchIndirect(Cmd, Root, &App.Heap, DispatchArgs.Gpu);
             leis::Barrier(Cmd);
 
             leis::rendering_desc PassDesc = {.Colors = {{.Clear = {0.1f, 0.4f, 0.7f, 1.0f}}}};
             leis::BeginRendering(Cmd, &PassDesc);
             leis::BindPSO(Cmd, App.GraphicsPSO);
-            leis::DrawIndirect(Cmd, Root, &App.Heap, Args.Gpu);
+            leis::DrawIndirect(Cmd, Root, &App.Heap, DrawArgs.Gpu);
             leis::EndRendering(Cmd);
             leis::EndCommands(Cmd);
 
@@ -112,43 +115,36 @@ int main()
 
 static bool InitApp(app *App, int Width, int Height, const char *Title)
 {
-    App->Window = leis::OpenWindow(Width, Height, Title);
-    if(!App->Window) return false;
+    if(App->Window = leis::OpenWindow(Width, Height, Title); !App->Window) return false;
 
     leis::device_desc DeviceDesc = {.Window = leis::GetNativeWindow(App->Window)};
-    App->Device = leis::InitDevice(&DeviceDesc);
-    if(!App->Device) return false;
+    if(App->Device = leis::InitDevice(&DeviceDesc); !App->Device) return false;
 
-    App->Heap = leis::CreateGpuHeap(App->Device, (u64)64 * 1024 * 1024);
-    if(!App->Heap.Owner) return false;
+    if(App->Heap = leis::CreateGpuHeap(App->Device, (u64)64 * 1024 * 1024); !App->Heap.Owner) return false;
 
     App->Pools[0] = leis::CreateCommandPool(App->Device);
     App->Pools[1] = leis::CreateCommandPool(App->Device);
     if(!App->Pools[0] || !App->Pools[1]) return false;
 
-    App->Completion.Semaphore = leis::CreateTimelineSemaphore(App->Device);
-    if(!App->Completion.Semaphore) return false;
+    if(App->Completion.Semaphore = leis::CreateTimelineSemaphore(App->Device); !App->Completion.Semaphore) return false;
 
-    leis::compute_pso_desc SpawnDesc = {
-        .ComputeSpv = leis::ReadSpv("spawn.comp.spv"),
-    };
-    App->SpawnPSO = leis::CreateComputePSO(App->Device, &SpawnDesc);
-    if(!App->SpawnPSO) return false;
+    leis::compute_pso_desc CompactDesc = {.ComputeSpv = leis::ReadSpv("compact.comp.spv")};
+    if(App->CompactPSO = leis::CreateComputePSO(App->Device, &CompactDesc); !App->CompactPSO) return false;
 
-    leis::compute_pso_desc ComputeDesc = {
-        .ComputeSpv = leis::ReadSpv("compute.comp.spv"),
-    };
-    App->ComputePSO = leis::CreateComputePSO(App->Device, &ComputeDesc);
-    if(!App->ComputePSO) return false;
+    leis::compute_pso_desc BuildArgsDesc = {.ComputeSpv = leis::ReadSpv("build_args.comp.spv")};
+    if(App->BuildArgsPSO = leis::CreateComputePSO(App->Device, &BuildArgsDesc); !App->BuildArgsPSO) return false;
 
-    leis::graphics_pso_desc GraphicsDesc = {
-        .VertexSpv = leis::ReadSpv("compute.vert.spv"),
+    leis::compute_pso_desc SpawnDesc = {.ComputeSpv = leis::ReadSpv("spawn.comp.spv")};
+    if(App->SpawnPSO = leis::CreateComputePSO(App->Device, &SpawnDesc); !App->SpawnPSO) return false;
+
+    leis::compute_pso_desc ComputeDesc = {.ComputeSpv = leis::ReadSpv("compute.comp.spv")};
+    if(App->ComputePSO = leis::CreateComputePSO(App->Device, &ComputeDesc); !App->ComputePSO) return false;
+
+    leis::graphics_pso_desc GraphicsDesc = {.VertexSpv = leis::ReadSpv("compute.vert.spv"),
         .FragmentSpv = leis::ReadSpv("compute.frag.spv"),
         .ColorFormats = {leis::GetSwapchainFormat(App->Device)},
-        .ColorCount = 1,
-    };
-    App->GraphicsPSO = leis::CreateGraphicsPSO(App->Device, &GraphicsDesc);
-    if(!App->GraphicsPSO) return false;
+        .ColorCount = 1};
+    if(App->GraphicsPSO = leis::CreateGraphicsPSO(App->Device, &GraphicsDesc); !App->GraphicsPSO) return false;
 
     return true;
 }
@@ -159,6 +155,8 @@ static void DestroyApp(app *App)
     if(App->GraphicsPSO) leis::DestroyPSO(App->GraphicsPSO);
     if(App->ComputePSO) leis::DestroyPSO(App->ComputePSO);
     if(App->SpawnPSO) leis::DestroyPSO(App->SpawnPSO);
+    if(App->BuildArgsPSO) leis::DestroyPSO(App->BuildArgsPSO);
+    if(App->CompactPSO) leis::DestroyPSO(App->CompactPSO);
     if(App->Completion.Semaphore) leis::DestroyTimelineSemaphore(App->Completion.Semaphore);
     if(App->Pools[1]) leis::DestroyCommandPool(App->Pools[1]);
     if(App->Pools[0]) leis::DestroyCommandPool(App->Pools[0]);

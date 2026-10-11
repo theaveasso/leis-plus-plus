@@ -21,6 +21,11 @@ struct particle
     f32 Lifespan;
 };
 
+struct dispatch_args
+{
+    u32 X, Y, Z;
+};
+
 struct draw_args
 {
     u32 VertexCount;
@@ -33,7 +38,8 @@ struct particle_root
 {
     particle *ParticlePtr;
     u32 *AliveListPtr;
-    draw_args *ArgsPtr;
+    dispatch_args *DispatchArgs;
+    draw_args *DrawArgs;
     u32 Count;
     f32 Dt;
     f32 Aspect;
@@ -45,6 +51,7 @@ struct particle_root
 
 #if defined(__cplusplus)
 static_assert(sizeof(particle) == 24);
+static_assert(sizeof(dispatch_args) == 12);
 static_assert(sizeof(draw_args) == 16);
-static_assert(sizeof(particle_root) == 56);
+static_assert(sizeof(particle_root) == 64);
 #endif
