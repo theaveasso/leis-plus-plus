@@ -238,6 +238,7 @@ void BeginRendering(command_buffer *Commands, const rendering_desc *Desc);
 void EndRendering(command_buffer *Commands);
 void BindPSO(command_buffer *Commands, const pso *PSO);
 void Draw(command_buffer *Commands, const void *Root, u32 RootSize, u32 VertexCount, u32 InstanceCount = 1, u32 FirstVertex = 0, u32 FirstInstance = 0);
+void DrawIndirect(command_buffer *Commands, const void *Root, u32 RootSize, const gpu_heap *Heap, const void *ArgsGpu);
 void Dispatch(command_buffer *Commands, const void *Root, u32 RootSize, u32 GroupCountX, u32 GroupCountY = 1, u32 GroupCountZ = 1);
 void Barrier(command_buffer *Commands);
 
@@ -251,6 +252,13 @@ void Draw(command_buffer *Commands, const T &Root, u32 VertexCount, u32 Instance
 {
     static_assert(sizeof(T) % 4 == 0 && sizeof(T) <= MAX_ROOT_SIZE);
     Draw(Commands, &Root, sizeof(T), VertexCount, InstanceCount, FirstVertex, FirstInstance);
+}
+
+template<typename T>
+void DrawIndirect(command_buffer *Commands, const T &Root, const gpu_heap *Heap, const void *ArgsGpu)
+{
+    static_assert(sizeof(T) % 4 == 0 && sizeof(T) <= MAX_ROOT_SIZE);
+    DrawIndirect(Commands, &Root, sizeof(T), Heap, ArgsGpu);
 }
 
 template<typename T>

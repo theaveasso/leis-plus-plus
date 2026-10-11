@@ -30,7 +30,7 @@ function(leis_add_shader target source)
         elseif(stage STREQUAL "fragment")
             set(entry FragMain)
             set(extension frag)
-        elseif(stage STREQUAL "compute") 
+        elseif(stage STREQUAL "compute")
             set(entry CompMain)
             set(extension comp)
         else()
@@ -38,13 +38,15 @@ function(leis_add_shader target source)
         endif()
 
         set(output ${output_dir}/${stem}.${extension}.spv)
+        set(depfile ${output_dir}/${stem}.${extension}.d)
         add_custom_command(
             OUTPUT ${output}
             COMMAND ${CMAKE_COMMAND} -E make_directory ${output_dir}
             COMMAND
                 ${LEIS_SLANGC} ${source_path} ${LEIS_SLANG_FLAGS} -entry
-                ${entry} -stage ${stage} -o ${output}
+                ${entry} -stage ${stage} -o ${output} -depfile ${depfile}
             DEPENDS ${source_path}
+            DEPFILE ${depfile}
             VERBATIM
         )
         list(APPEND outputs ${output})

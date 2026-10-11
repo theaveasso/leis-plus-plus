@@ -1316,6 +1316,7 @@ void BeginRendering(command_buffer *Commands, const rendering_desc *Desc)
 {
     assert(Desc->ColorCount <= MAX_COLOR_ATTACHMENTS);
     device *Device = Commands->State;
+    vkb::DispatchTable &Fn = Device->DispatchTable;
     const u32 ImageIndex = Device->ImageIndex;
 
     VkRenderingAttachmentInfo ColorAttachments[MAX_COLOR_ATTACHMENTS];
@@ -1362,31 +1363,47 @@ void BeginRendering(command_buffer *Commands, const rendering_desc *Desc)
         .pColorAttachments = ColorAttachments,
         .pDepthAttachment = &DepthAttachment,
     };
-    Device->DispatchTable.cmdBeginRendering(Commands->Handle, &RenderingInfo);
+    Fn.cmdBeginRendering(Commands->Handle, &RenderingInfo);
 
     const VkViewport Viewport = {.width = (f32)Extent.width, .height = (f32)Extent.height, .maxDepth = 1};
     const VkRect2D Scissor = {.offset = {0, 0}, .extent = Extent};
-    Device->DispatchTable.cmdSetViewport(Commands->Handle, 0, 1, &Viewport);
-    Device->DispatchTable.cmdSetScissor(Commands->Handle, 0, 1, &Scissor);
+    Fn.cmdSetViewport(Commands->Handle, 0, 1, &Viewport);
+    Fn.cmdSetScissor(Commands->Handle, 0, 1, &Scissor);
 }
 
 void EndRendering(command_buffer *Commands)
 {
     device *Device = Commands->State;
-    Device->DispatchTable.cmdEndRendering(Commands->Handle);
+    vkb::DispatchTable &Fn = Device->DispatchTable;
+    Fn.cmdEndRendering(Commands->Handle);
 }
 
 void BindPSO(command_buffer *Commands, const pso *PSO)
 {
     device *Device = Commands->State;
-    Device->DispatchTable.cmdBindPipeline(Commands->Handle, PSO->BindPoint, PSO->Handle);
+    vkb::DispatchTable &Fn = Device->DispatchTable;
+    Fn.cmdBindPipeline(Commands->Handle, PSO->BindPoint, PSO->Handle);
 }
 
 void Draw(command_buffer *Commands, const void *Root, u32 RootSize, u32 VertexCount, u32 InstanceCount, u32 FirstVertex, u32 FirstInstance)
 {
     device *Device = Commands->State;
-    if(RootSize) Device->DispatchTable.cmdPushConstants(Commands->Handle, Device->PipelineLayout, VK_SHADER_STAGE_ALL, 0, RootSize, Root);
-    Device->DispatchTable.cmdDraw(Commands->Handle, VertexCount, InstanceCount, FirstVertex, FirstInstance);
+    vkb::DispatchTable &Fn = Device->DispatchTable;
+    if(RootSize) Fn.cmdPushConstants(Commands->Handle, Device->PipelineLayout, VK_SHADER_STAGE_ALL, 0, RootSize, Root);
+    Fn.cmdDraw(Commands->Handle, VertexCount, InstanceCount, FirstVertex, FirstInstance);
+}
+
+void DrawIndirect(command_buffer *Commands, const void *Root, u32 RootSize, const gpu_heap *Heap, const void *ArgsGpu)
+{
+    device *Device = Commands->State;
+    vkb::DispatchTable &Fn = Device->DispatchTable;
+    if(RootSize) Fn.cmdPushConstants(Commands->Handle, Device->PipelineLayout, VK_SHADER_STAGE_ALL, 0, RootSize, Root);
+    const umm Start = (umm)Heap->Range.Gpu;
+    const umm Address = (umm)ArgsGpu;
+    const u64 Offset = Address - Start;
+    assert(Address >= Start && Offset % 4 == 0);
+    assert(Offset + sizeof(VkDrawIndirectCommand) <= Heap->Range.Count);
+    Fn.cmdDrawIndirect(Commands->Handle, Heap->Owner->Backing.Handle, Offset, 1, sizeof(VkDrawIndirectCommand));
 }
 
 void Dispatch(command_buffer *Commands, const void *Root, u32 RootSize, u32 GroupCountX, u32 GroupCountY, u32 GroupCountZ)
@@ -1398,6 +1415,8 @@ void Dispatch(command_buffer *Commands, const void *Root, u32 RootSize, u32 Grou
 
 void Barrier(command_buffer *Commands)
 {
+    device *Device = Commands->State;
+    vkb::DispatchTable &Fn = Device->DispatchTable;
     const VkMemoryBarrier2 Barrier = {
         .sType = VK_STRUCTURE_TYPE_MEMORY_BARRIER_2,
         .srcStageMask = VK_PIPELINE_STAGE_2_ALL_COMMANDS_BIT,
@@ -1405,13 +1424,12 @@ void Barrier(command_buffer *Commands)
         .dstStageMask = VK_PIPELINE_STAGE_2_ALL_COMMANDS_BIT | VK_PIPELINE_STAGE_2_HOST_BIT,
         .dstAccessMask = VK_ACCESS_2_MEMORY_READ_BIT | VK_ACCESS_2_MEMORY_WRITE_BIT | VK_ACCESS_2_HOST_READ_BIT,
     };
-
     const VkDependencyInfo DependencyInfo = {
         .sType = VK_STRUCTURE_TYPE_DEPENDENCY_INFO,
         .memoryBarrierCount = 1,
         .pMemoryBarriers = &Barrier,
     };
-    Commands->State->DispatchTable.cmdPipelineBarrier2(Commands->Handle, &DependencyInfo);
+    Fn.cmdPipelineBarrier2(Commands->Handle, &DependencyInfo);
 }
 
 void CopyMemoryToTexture(command_buffer *Commands, const gpu_heap *Heap, const void *SrcGpu, texture *Dst)
