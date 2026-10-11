@@ -1,6 +1,7 @@
 #pragma once
 
 #include "leis/native_window.h"
+#include "leis/platform/input.h"
 #include "leis/types.h"
 
 namespace leis
@@ -14,5 +15,5 @@ native_window GetNativeWindow(window *Window);
 [[nodiscard]] bool WindowShouldClose(window *Window);
 f64 GetTime();
 
-void PumpEvents();
+void PumpEvents(window *Window, input *Input = nullptr);
 } // namespace leis
