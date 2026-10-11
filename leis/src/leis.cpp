@@ -293,6 +293,7 @@ format FromVk(VkFormat Format)
         case VK_FORMAT_R16G16B16A16_SFLOAT: return format::FORMAT_RGBA16_FLOAT;
         case VK_FORMAT_D32_SFLOAT: return format::FORMAT_D32_FLOAT;
         case VK_FORMAT_UNDEFINED: return format::FORMAT_UNDEFINED;
+        default: break;
     }
     assert(!"leis: unsupported pixel format");
     return format::FORMAT_UNDEFINED;
