@@ -4,7 +4,7 @@
 
 namespace leis
 {
-enum key
+enum key : u8
 {
     KEY_A,
     KEY_B,
@@ -143,7 +143,7 @@ struct button
     bool EndedDown;
 };
 
-enum mouse_button
+enum mouse_button : u8
 {
     MOUSE_BUTTON_LEFT,
     MOUSE_BUTTON_RIGHT,
