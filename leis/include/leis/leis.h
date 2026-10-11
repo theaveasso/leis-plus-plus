@@ -4,8 +4,8 @@
 #include <type_traits>
 #include <vector>
 
-#include "native_window.h"
-#include "types.h"
+#include "leis/native_window.h"
+#include "leis/types.h"
 
 constexpr u32 MAX_ROOT_SIZE = 128;
 constexpr u32 MAX_COLOR_ATTACHMENTS = 8;

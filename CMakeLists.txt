@@ -17,33 +17,9 @@ find_package(vk-bootstrap CONFIG REQUIRED)
 find_package(glfw3 CONFIG REQUIRED)
 find_package(glm CONFIG REQUIRED)
 
-add_library(
-    leis_window
-    STATIC
-    include/leis/platform/window.h
-    include/leis/native_window.h
-    src/platform/window.cpp
-    src/platform/file.cpp
-)
-add_library(leis::window ALIAS leis_window)
-target_include_directories(
-    leis_window
-    PUBLIC ${CMAKE_CURRENT_SOURCE_DIR}/include
-)
-target_link_libraries(leis_window PRIVATE glfw glm::glm)
-leis_target_options(leis_window)
-
-add_library(
-    leis
-    STATIC
-    include/leis/native_window.h
-    include/leis/leis.h
-    src/leis.cpp
-)
-add_library(leis::leis ALIAS leis)
-target_include_directories(leis PUBLIC ${CMAKE_CURRENT_SOURCE_DIR}/include)
-target_link_libraries(leis PRIVATE vk-bootstrap::vk-bootstrap)
-leis_target_options(leis)
+add_subdirectory(base)
+add_subdirectory(platform)
+add_subdirectory(leis)
 
 if(LEIS_BUILD_EXAMPLES)
     add_subdirectory(examples)

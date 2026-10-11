@@ -38,7 +38,7 @@ int main()
 
     while(!leis::WindowShouldClose(Window))
     {
-        leis::PumpEvents();
+        leis::PumpEvents(Window);
 
         if(Completion.Value >= 2) leis::WaitTimeline({Completion.Semaphore, Completion.Value - 1});
         leis::command_pool *Pool = Pools[Completion.Value % 2];

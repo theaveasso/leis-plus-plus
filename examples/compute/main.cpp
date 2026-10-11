@@ -50,7 +50,7 @@ int main()
         u32 SpawnHead = 0;
         while(!leis::WindowShouldClose(App.Window))
         {
-            leis::PumpEvents();
+            leis::PumpEvents(App.Window);
             if(App.Completion.Value >= 2) leis::WaitTimeline({.Semaphore = App.Completion.Semaphore, .Value = App.Completion.Value - 1});
 
             leis::command_pool *Pool = App.Pools[App.Completion.Value % 2];
