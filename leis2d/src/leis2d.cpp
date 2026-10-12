@@ -28,6 +28,7 @@ struct renderer
     leis::texture_descriptor_heap *TextureHeap = nullptr;
     leis::sampler_descriptor_heap *SamplerHeap = nullptr;
     std::vector<leis::texture *> Textures;
+    std::vector<float2> TextureSizes;
     float2 ScreenSize;
     u32 FramesInFlight = 0;
     u32 MaxQuads = 0;
@@ -74,6 +75,7 @@ texture_handle UploadTexture(renderer *Renderer, u32 Width, u32 Height, const vo
     if(!Texture) return {};
     u32 Index = Renderer->Textures.size();
     Renderer->Textures.push_back(Texture);
+    Renderer->TextureSizes.push_back(float2(Width, Height));
     leis::WriteTextureDescriptor(Renderer->TextureHeap, Index, Texture);
     return {.Index = Index};
 }
@@ -190,11 +192,20 @@ void DrawRect(renderer *Renderer, float2 Position, float2 Size, float4 Tint) { D
 
 void DrawSprite(renderer *Renderer, texture_handle Texture, float2 Position, float2 Size, float4 Tint)
 {
+    const rect Whole = {.Position = {0.0f, 0.0f}, .Size = Renderer->TextureSizes[Texture.Index]};
+    DrawSprite(Renderer, Texture, Whole, Position, Size, Tint);
+}
+
+void DrawSprite(renderer *Renderer, texture_handle Texture, rect Src, float2 Position, float2 Size, float4 Tint)
+{
     if(Renderer->QuadCount >= Renderer->MaxQuads) return;
+    const float2 TexSize = Renderer->TextureSizes[Texture.Index];
+    const float2 TopLeft = Src.Position / TexSize;
+    const float2 BottomRight = (Src.Position + Src.Size) / TexSize;
     Renderer->Quads[Renderer->Slot].Cpu[Renderer->QuadCount++] = {
         .Position = Position,
         .Size = Size,
-        .UVRect = {0.0f, 0.0f, 1.0f, 1.0f},
+        .UVRect = {TopLeft.x, TopLeft.y, BottomRight.x, BottomRight.y},
         .Tint = Tint,
         .TextureIndex = Texture.Index,
     };

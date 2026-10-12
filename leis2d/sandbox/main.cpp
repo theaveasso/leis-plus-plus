@@ -27,6 +27,7 @@ int main()
     app App = {};
     bool AppOkay = InitApp(&App);
 
+    const float TILE = 16.f;
     while(AppOkay && !leis::WindowShouldClose(App.Window))
     {
         leis::PumpEvents(App.Window);
@@ -44,7 +45,7 @@ int main()
         const leis::rendering_desc BatchPass = {.Colors = {{.Clear = {0.1f, 0.1f, 0.1f, 1.0f}}}};
         leis::BeginRendering(Command, &BatchPass);
         leis2d::BeginFrame(App.Renderer, App.Completion.Value % FRAMES_IN_FLIGHT, float2(Width, Height));
-        leis2d::DrawSprite(App.Renderer, App.Tileset, {320.f, 240.f}, {400.f, 400.f});
+        leis2d::DrawSprite(App.Renderer, App.Tileset, {{1 * TILE, 0 * TILE}, {TILE, TILE}}, {320.f, 240.f}, {16.f, 16.f});
         leis2d::Flush(App.Renderer, Command);
         leis::EndRendering(Command);
         leis::EndCommands(Command);
@@ -79,7 +80,7 @@ static bool InitApp(app *App)
     };
     if(App->Renderer = leis2d::CreateRenderer(&RendererDesc); !App->Renderer) return false;
 
-    App->TileSet = leis2d::LoadTexture(App->Renderer, ASSETS_DIR "tilesets/Dungeon_Tiles.png");
+    App->Tileset = leis2d::LoadTexture(App->Renderer, ASSETS_DIR "tilesets/Dungeon_Tiles.png");
     return true;
 }
 

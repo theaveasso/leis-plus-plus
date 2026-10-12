@@ -8,6 +8,12 @@ namespace leis2d
 {
 struct renderer;
 
+struct rect
+{
+    float2 Position;
+    float2 Size;
+};
+
 struct texture_handle
 {
     u32 Index = 0;
@@ -31,4 +37,5 @@ void BeginFrame(renderer *Renderer, u32 Slot, float2 ScreenSize);
 void Flush(renderer *Renderer, leis::command_buffer *Command);
 void DrawRect(renderer *Renderer, float2 Position, float2 Size, float4 Tint = {1.0f, 1.0f, 1.0f, 1.0f});
 void DrawSprite(renderer *Renderer, texture_handle Texture, float2 Position, float2 Size, float4 Tint = {1.0f, 1.0f, 1.0f, 1.0f});
+void DrawSprite(renderer *Renderer, texture_handle Texture, rect Src, float2 Position, float2 Size, float4 Tint = {1.0f, 1.0f, 1.0f, 1.0f});
 } // namespace leis2d
