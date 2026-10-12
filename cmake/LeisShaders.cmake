@@ -13,11 +13,17 @@ set(LEIS_SLANG_FLAGS
 )
 
 function(leis_add_shader target source)
+    cmake_parse_arguments(PARSE_ARGV 2 ARG "" "" "INCLUDE_DIRS")
     get_filename_component(source_path ${source} ABSOLUTE)
     get_filename_component(stem ${source_path} NAME_WE)
     set(output_dir ${CMAKE_CURRENT_BINARY_DIR}/shaders)
 
-    set(stages ${ARGN})
+    set(include_flags)
+    foreach(dir ${ARG_INCLUDE_DIRS})
+        list(APPEND include_flags -I ${dir})
+    endforeach()
+
+    set(stages ${ARG_UNPARSED_ARGUMENTS})
     if(NOT stages)
         set(stages vertex fragment)
     endif()
@@ -43,8 +49,9 @@ function(leis_add_shader target source)
             OUTPUT ${output}
             COMMAND ${CMAKE_COMMAND} -E make_directory ${output_dir}
             COMMAND
-                ${LEIS_SLANGC} ${source_path} ${LEIS_SLANG_FLAGS} -entry
-                ${entry} -stage ${stage} -o ${output} -depfile ${depfile}
+                ${LEIS_SLANGC} ${source_path} ${LEIS_SLANG_FLAGS}
+                ${include_flags} -entry ${entry} -stage ${stage} -o ${output}
+                -depfile ${depfile}
             DEPENDS ${source_path}
             DEPFILE ${depfile}
             VERBATIM
