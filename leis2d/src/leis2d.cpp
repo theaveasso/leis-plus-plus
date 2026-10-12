@@ -198,6 +198,8 @@ void DrawSprite(renderer *Renderer, texture_handle Texture, float2 Position, flo
 
 void DrawSprite(renderer *Renderer, texture_handle Texture, rect Src, float2 Position, float2 Size, float4 Tint)
 {
+    assert(Texture.Index < Renderer->TextureSizes.size());
+    assert(Texture.Index < Renderer->Textures.size());
     if(Renderer->QuadCount >= Renderer->MaxQuads) return;
     const float2 TexSize = Renderer->TextureSizes[Texture.Index];
     const float2 TopLeft = Src.Position / TexSize;
