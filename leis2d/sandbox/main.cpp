@@ -16,6 +16,7 @@ struct app
     leis::command_pool *Pools[FRAMES_IN_FLIGHT] = {};
     leis::timeline_point Completion = {};
     leis2d::renderer *Renderer = nullptr;
+    leis2d::texture_handle Tileset = {};
 };
 
 [[nodiscard]] static bool InitApp(app *App);
@@ -25,6 +26,7 @@ int main()
 {
     app App = {};
     bool AppOkay = InitApp(&App);
+
     while(AppOkay && !leis::WindowShouldClose(App.Window))
     {
         leis::PumpEvents(App.Window);
@@ -42,8 +44,7 @@ int main()
         const leis::rendering_desc BatchPass = {.Colors = {{.Clear = {0.1f, 0.1f, 0.1f, 1.0f}}}};
         leis::BeginRendering(Command, &BatchPass);
         leis2d::BeginFrame(App.Renderer, App.Completion.Value % FRAMES_IN_FLIGHT, float2(Width, Height));
-        leis2d::DrawRect(App.Renderer, {0.0f, 0.0f}, {500.f, 500.f}, {1.0f, 0.0f, 0.0f, 1.0f});
-        leis2d::DrawRect(App.Renderer, {640.f, 360.f}, {100.f, 100.f});
+        leis2d::DrawSprite(App.Renderer, App.Tileset, {320.f, 240.f}, {400.f, 400.f});
         leis2d::Flush(App.Renderer, Command);
         leis::EndRendering(Command);
         leis::EndCommands(Command);
@@ -77,6 +78,8 @@ static bool InitApp(app *App)
         .FramesInFlight = FRAMES_IN_FLIGHT,
     };
     if(App->Renderer = leis2d::CreateRenderer(&RendererDesc); !App->Renderer) return false;
+
+    App->TileSet = leis2d::LoadTexture(App->Renderer, ASSETS_DIR "tilesets/Dungeon_Tiles.png");
     return true;
 }
 
