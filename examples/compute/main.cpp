@@ -146,10 +146,13 @@ static bool InitApp(app *App, int Width, int Height, const char *Title)
     leis::compute_pso_desc ComputeDesc = {.ComputeSpv = leis::ReadSpv("compute.comp.spv")};
     if(App->ComputePSO = leis::CreateComputePSO(App->Device, &ComputeDesc); !App->ComputePSO) return false;
 
-    leis::graphics_pso_desc GraphicsDesc = {.VertexSpv = leis::ReadSpv("compute.vert.spv"),
+    leis::graphics_pso_desc GraphicsDesc = {
+        .VertexSpv = leis::ReadSpv("compute.vert.spv"),
         .FragmentSpv = leis::ReadSpv("compute.frag.spv"),
         .ColorFormats = {leis::GetSwapchainFormat(App->Device)},
-        .ColorCount = 1};
+        .ColorCount = 1,
+        .BlendMode = leis::blend_mode::BLEND_MODE_ADDITIVE,
+    };
     if(App->GraphicsPSO = leis::CreateGraphicsPSO(App->Device, &GraphicsDesc); !App->GraphicsPSO) return false;
 
     return true;

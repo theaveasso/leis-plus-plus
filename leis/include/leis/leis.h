@@ -62,6 +62,13 @@ enum class filter : u8
     FILTER_LINEAR,
 };
 
+enum class blend_mode : u8
+{
+    BLEND_MODE_OPAQUE,
+    BLEND_MODE_ALPHA,
+    BLEND_MODE_ADDITIVE,
+};
+
 enum class address_mode : u8
 {
     ADDRESS_MODE_REPEAT,
@@ -114,6 +121,7 @@ struct graphics_pso_desc
     u32 ColorCount = 1;
     bool EnableDepthTest = false;
     format DepthFormat = format::FORMAT_UNDEFINED;
+    blend_mode BlendMode = blend_mode::BLEND_MODE_OPAQUE;
 };
 
 struct compute_pso_desc

@@ -3,6 +3,7 @@
 #include <cassert>
 #include <cstdio>
 #include <vector>
+#include <vulkan/vulkan_core.h>
 
 // clang-format off
 #define VK_USE_PLATFORM_WIN32_KHR
@@ -240,6 +241,43 @@ VkSamplerMipmapMode ToVkMipmapMode(filter Filter)
     return VK_SAMPLER_MIPMAP_MODE_MAX_ENUM;
 }
 
+VkPipelineColorBlendAttachmentState ToVk(blend_mode Mode)
+{
+    const VkColorComponentFlags WriteAll = VK_COLOR_COMPONENT_R_BIT | VK_COLOR_COMPONENT_G_BIT | VK_COLOR_COMPONENT_B_BIT | VK_COLOR_COMPONENT_A_BIT;
+    switch(Mode)
+    {
+        case blend_mode::BLEND_MODE_OPAQUE:
+            return {
+                .blendEnable = VK_FALSE,
+                .colorWriteMask = WriteAll,
+            };
+        case blend_mode::BLEND_MODE_ALPHA:
+            return {
+                .blendEnable = VK_TRUE,
+                .srcColorBlendFactor = VK_BLEND_FACTOR_SRC_ALPHA,
+                .dstColorBlendFactor = VK_BLEND_FACTOR_ONE_MINUS_SRC_ALPHA,
+                .colorBlendOp = VK_BLEND_OP_ADD,
+                .srcAlphaBlendFactor = VK_BLEND_FACTOR_ONE,
+                .dstAlphaBlendFactor = VK_BLEND_FACTOR_ONE_MINUS_SRC_ALPHA,
+                .alphaBlendOp = VK_BLEND_OP_ADD,
+                .colorWriteMask = WriteAll,
+            };
+        case blend_mode::BLEND_MODE_ADDITIVE:
+            return {
+                .blendEnable = VK_TRUE,
+                .srcColorBlendFactor = VK_BLEND_FACTOR_SRC_ALPHA,
+                .dstColorBlendFactor = VK_BLEND_FACTOR_ONE,
+                .colorBlendOp = VK_BLEND_OP_ADD,
+                .srcAlphaBlendFactor = VK_BLEND_FACTOR_ONE,
+                .dstAlphaBlendFactor = VK_BLEND_FACTOR_ONE_MINUS_SRC_ALPHA,
+                .alphaBlendOp = VK_BLEND_OP_ADD,
+                .colorWriteMask = WriteAll,
+            };
+    }
+    assert(!"leis: unsupported blend_mode");
+    return {};
+}
+
 VkSamplerAddressMode ToVk(address_mode AddressMode)
 {
     switch(AddressMode)
@@ -450,10 +488,7 @@ pso *BuildGraphicsPipeline(device *Device, const graphics_pso_desc *Desc, VkShad
     {
         assert(Desc->ColorFormats[Index] != format::FORMAT_UNDEFINED);
         ColorFormats[Index] = ToVk(Desc->ColorFormats[Index]);
-        BlendStates[Index] = {
-            .blendEnable = VK_FALSE,
-            .colorWriteMask = VK_COLOR_COMPONENT_R_BIT | VK_COLOR_COMPONENT_G_BIT | VK_COLOR_COMPONENT_B_BIT | VK_COLOR_COMPONENT_A_BIT,
-        };
+        BlendStates[Index] = ToVk(Desc->BlendMode);
     }
 
     const VkPipelineColorBlendStateCreateInfo ColorBlendingInfo = {
@@ -504,7 +539,7 @@ pso *BuildGraphicsPipeline(device *Device, const graphics_pso_desc *Desc, VkShad
         return nullptr;
     }
     return new pso{.State = Device, .Handle = Pipeline, .BindPoint = VK_PIPELINE_BIND_POINT_GRAPHICS};
-}
+} // namespace
 
 bool AllocateAndBindImage(const device *Device, VkImage Image, VkMemoryPropertyFlags Required, VkDeviceMemory *OutMemory)
 {
@@ -1139,7 +1174,8 @@ pso *CreateGraphicsPSO(device *Device, const graphics_pso_desc *Desc)
     if(VertexModule != VK_NULL_HANDLE && FragmentModule != VK_NULL_HANDLE)
         PSO = BuildGraphicsPipeline(Device, Desc, VertexModule, FragmentModule);
     else
-        fprintf(stderr, "leis: CreateGraphicsPSO: CreateShaderModule failed: vertex %s, fragment %s\n", VertexModule ? "ok" : "FAILED", FragmentModule ? "ok" : "FAILED");
+        fprintf(stderr, "leis: CreateGraphicsPSO: CreateShaderModule failed: vertex %s, fragment %s\n", VertexModule ? "ok" : "FAILED",
+            FragmentModule ? "ok" : "FAILED");
     Fn.destroyShaderModule(VertexModule, nullptr);
     Fn.destroyShaderModule(FragmentModule, nullptr);
     return PSO;
@@ -1588,7 +1624,8 @@ bool Acquire(command_buffer *Commands)
     present_context &Ctx = Device->PresentContexts[Device->NextPresentContext];
 
     VkSurfaceCapabilitiesKHR Capabilities = {};
-    if(const VkResult Ret = Device->InstanceDispatchTable.getPhysicalDeviceSurfaceCapabilitiesKHR(Device->PhysicalDevice.physical_device, Device->Surface, &Capabilities);
+    if(const VkResult Ret =
+            Device->InstanceDispatchTable.getPhysicalDeviceSurfaceCapabilitiesKHR(Device->PhysicalDevice.physical_device, Device->Surface, &Capabilities);
         Ret != VK_SUCCESS)
     {
         fprintf(stderr, "leis: Acquire: getPhysicalDeviceSurfaceCapabilitiesKHR failed: %s\n", ToString(Ret));
