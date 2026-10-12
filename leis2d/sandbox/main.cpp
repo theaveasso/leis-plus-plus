@@ -36,11 +36,14 @@ int main()
         leis::command_buffer *Command = leis::BeginCommands(Pool);
         if(!leis::Acquire(Command)) continue;
 
+        int Width = 0, Height = 0;
+        leis::GetSwapchainExtent(App.Device, &Width, &Height);
+
         const leis::rendering_desc BatchPass = {.Colors = {{.Clear = {0.1f, 0.1f, 0.1f, 1.0f}}}};
         leis::BeginRendering(Command, &BatchPass);
-        leis2d::BeginFrame(App.Renderer, App.Completion.Value % FRAMES_IN_FLIGHT);
-        leis2d::DrawRect(App.Renderer, {0.0f, 0.0f}, {0.3f, 0.3f}, {1.0f, 0.0f, 0.0f, 1.0f});
-        leis2d::DrawRect(App.Renderer, {1.0f, 0.0f}, {0.4f, 0.3f});
+        leis2d::BeginFrame(App.Renderer, App.Completion.Value % FRAMES_IN_FLIGHT, float2(Width, Height));
+        leis2d::DrawRect(App.Renderer, {0.0f, 0.0f}, {500.f, 500.f}, {1.0f, 0.0f, 0.0f, 1.0f});
+        leis2d::DrawRect(App.Renderer, {640.f, 360.f}, {100.f, 100.f});
         leis2d::Flush(App.Renderer, Command);
         leis::EndRendering(Command);
         leis::EndCommands(Command);

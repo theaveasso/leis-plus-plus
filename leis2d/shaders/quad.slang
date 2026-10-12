@@ -7,14 +7,19 @@ struct VSOutput {
     float4 Color;
 };
 
-static const float2 CORNERS[6] = { float2(-0.5, -0.5), float2(0.5, -0.5), float2(0.5, 0.5), float2(-0.5, -0.5), float2(0.5, 0.5), float2(-0.5, 0.5) };
+static const float2 CORNERS[6] = {
+    float2(-0.5, -0.5), float2(0.5, -0.5), float2(0.5, 0.5),
+    float2(-0.5, -0.5), float2(0.5, 0.5), float2(-0.5, 0.5)
+};
 
 [shader("vertex")]
 VSOutput VertMain(uint VertexId : SV_VertexID, uint InstanceId : SV_InstanceID) {
     const quad_instance Quad = Root.Quads[InstanceId];
     const float2 Local = CORNERS[VertexId] * Quad.Size;
+    const float2 Pixel = Quad.Position + Local;
+    const float2 Ndc = Pixel / Root.ScreenSize * 2.0 - 1.0;
     VSOutput Output;
-    Output.Position = float4(Quad.Position + Local, 0.0, 1.0);
+    Output.Position = float4(Ndc, 0.0, 1.0);
     Output.Color = Quad.Tint;
     return Output;
 }

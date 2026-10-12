@@ -20,9 +20,10 @@ struct quad_instance
 struct quad_root
 {
     quad_instance *Quads;
+    float2 ScreenSize;
 };
 
 #if defined(__cplusplus)
 static_assert(sizeof(quad_instance) == 32);
-static_assert(sizeof(quad_root) == 8);
+static_assert(sizeof(quad_root) == 16);
 #endif

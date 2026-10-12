@@ -15,6 +15,7 @@ struct renderer
     leis::pso *QuadPSO = nullptr;
     leis::gpu_heap Heap = {};
     leis::gpu_cpu_range<quad_instance> Quads[MAX_FRAMES_IN_FLIGHT] = {};
+    float2 ScreenSize;
     u32 FramesInFlight = 0;
     u32 MaxQuads = 0;
     u32 Slot = 0;
@@ -61,9 +62,10 @@ void DestroyRenderer(renderer *Renderer)
     delete Renderer;
 }
 
-void BeginFrame(renderer *Renderer, u32 Slot)
+void BeginFrame(renderer *Renderer, u32 Slot, float2 ScreenSize)
 {
     assert(Slot < Renderer->FramesInFlight);
+    Renderer->ScreenSize = ScreenSize;
     Renderer->Slot = Slot;
     Renderer->QuadCount = 0;
 }
@@ -71,7 +73,7 @@ void BeginFrame(renderer *Renderer, u32 Slot)
 void Flush(renderer *Renderer, leis::command_buffer *Command)
 {
     if(Renderer->QuadCount == 0) return;
-    const quad_root Root = {.Quads = Renderer->Quads[Renderer->Slot].Gpu};
+    const quad_root Root = {.Quads = Renderer->Quads[Renderer->Slot].Gpu, .ScreenSize = Renderer->ScreenSize};
     leis::BindPSO(Command, Renderer->QuadPSO);
     leis::Draw(Command, Root, 6, Renderer->QuadCount);
 }

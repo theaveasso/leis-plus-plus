@@ -19,7 +19,7 @@ struct renderer_desc
 [[nodiscard]] renderer *CreateRenderer(const renderer_desc *Desc);
 void DestroyRenderer(renderer *Renderer);
 
-void BeginFrame(renderer *Renderer, u32 Slot);
+void BeginFrame(renderer *Renderer, u32 Slot, float2 ScreenSize);
 void Flush(renderer *Renderer, leis::command_buffer *Command);
 void DrawRect(renderer *Renderer, float2 Position, float2 Size, float4 Tint = {1.0f, 1.0f, 1.0f, 1.0f});
 } // namespace leis2d
