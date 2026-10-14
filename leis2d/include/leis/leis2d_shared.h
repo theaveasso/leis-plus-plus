@@ -11,6 +11,7 @@ using float4 = glm::vec4;
 
 #else
 typedef uint u32;
+typedef float f32;
 #endif
 
 struct quad_instance
@@ -26,9 +27,12 @@ struct quad_root
 {
     quad_instance *Quads;
     float2 ScreenSize;
+    float2 CameraPosition;
+    f32 CameraZoom;
+    f32 Pad01;
 };
 
 #if defined(__cplusplus)
 static_assert(sizeof(quad_instance) == 52);
-static_assert(sizeof(quad_root) == 16);
+static_assert(sizeof(quad_root) == 32);
 #endif

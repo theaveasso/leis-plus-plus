@@ -14,6 +14,7 @@ struct app
     leis::window *Window = nullptr;
     leis::device *Device = nullptr;
     leis2d::renderer *Renderer = nullptr;
+    leis2d::camera Camera = {.Position = float2((f32)WINDOW_WIDTH / 2, (f32)WINDOW_HEIGHT / 2), .Zoom = 2.0f};
     leis2d::texture_handle Tileset = {};
 };
 
@@ -29,13 +30,14 @@ int main()
     while(AppOkay && !leis::WindowShouldClose(App.Window))
     {
         leis::PumpEvents(App.Window);
+        App.Camera.Position.x += 1.0f;
 
-        if(!leis2d::BeginFrame(App.Renderer))
+        if(!leis2d::BeginFrame(App.Renderer, App.Camera))
         {
             leis::WaitEvents(App.Window);
             continue;
         }
-        leis2d::DrawSprite(App.Renderer, App.Tileset, {{1 * TILE, 0 * TILE}, {TILE, TILE}}, {320.f, 240.f}, {16.f, 16.f});
+        leis2d::DrawSprite(App.Renderer, App.Tileset, {{1 * TILE, 0 * TILE}, {TILE, TILE}}, {640.f, 360.f}, {16.f, 16.f});
         leis2d::EndFrame(App.Renderer);
     }
 

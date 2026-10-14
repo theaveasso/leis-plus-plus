@@ -32,6 +32,7 @@ struct renderer
     leis::sampler_descriptor_heap *SamplerHeap = nullptr;
     std::vector<leis::texture *> Textures;
     std::vector<float2> TextureSizes;
+    camera Camera = {};
     float4 ClearColor = {};
     float2 ScreenSize;
     u32 FramesInFlight = 0;
@@ -89,7 +90,12 @@ void Flush(renderer *Renderer, leis::command_buffer *Command)
     if(Renderer->QuadCount == 0) return;
     leis::SetTextureDescriptorHeap(Command, Renderer->TextureHeap);
     leis::SetSamplerDescriptorHeap(Command, Renderer->SamplerHeap);
-    const quad_root Root = {.Quads = Renderer->Quads[Renderer->Slot].Gpu, .ScreenSize = Renderer->ScreenSize};
+    const quad_root Root = {
+        .Quads = Renderer->Quads[Renderer->Slot].Gpu,
+        .ScreenSize = Renderer->ScreenSize,
+        .CameraPosition = Renderer->Camera.Position,
+        .CameraZoom = Renderer->Camera.Zoom,
+    };
     leis::BindPSO(Command, Renderer->QuadPSO);
     leis::Draw(Command, Root, 6, Renderer->QuadCount);
 }
@@ -205,7 +211,7 @@ texture_handle LoadTexture(renderer *Renderer, const char *Path)
     return Handle;
 }
 
-bool BeginFrame(renderer *Renderer, float4 ClearColor)
+bool BeginFrame(renderer *Renderer, const camera &Camera, float4 ClearColor)
 {
     assert(!Renderer->Commands && "leis2d: EndFrame not called");
     Renderer->ClearColor = ClearColor;
@@ -224,6 +230,7 @@ bool BeginFrame(renderer *Renderer, float4 ClearColor)
     int Width = 0, Height = 0;
     leis::GetSwapchainExtent(Renderer->Device, &Width, &Height);
 
+    Renderer->Camera = Camera;
     Renderer->ScreenSize = float2(Width, Height);
     Renderer->Commands = Command;
     Renderer->QuadCount = 0;

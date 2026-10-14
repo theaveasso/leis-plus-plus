@@ -21,7 +21,8 @@ VSOutput VertMain(uint VertexId : SV_VertexID, uint InstanceId : SV_InstanceID) 
     const quad_instance Quad = Root.Quads[InstanceId];
     const float2 Local = CORNERS[VertexId] * Quad.Size;
     const float2 Pixel = Quad.Position + Local;
-    const float2 Ndc = Pixel / Root.ScreenSize * 2.0 - 1.0;
+    const float2 Screen = (Pixel - Root.CameraPosition) * Root.CameraZoom + Root.ScreenSize / 2;
+    const float2 Ndc = Screen / Root.ScreenSize * 2.0 - 1.0;
 
     const float2 T = CORNERS[VertexId] + 0.5;
     VSOutput Output;
