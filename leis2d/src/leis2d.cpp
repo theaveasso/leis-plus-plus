@@ -22,6 +22,9 @@ struct renderer
     leis::device *Device = nullptr;
     leis::pso *QuadPSO = nullptr;
     leis::gpu_heap Heap = {};
+    leis::command_pool *Pools[MAX_FRAMES_IN_FLIGHT] = {};
+    leis::command_buffer *Commands = nullptr;
+    leis::timeline_point FrameCompletion = {};
     leis::command_pool *UploadPool = nullptr;
     leis::timeline_point UploadCompletion = {};
     leis::gpu_cpu_range<quad_instance> Quads[MAX_FRAMES_IN_FLIGHT] = {};
@@ -29,6 +32,7 @@ struct renderer
     leis::sampler_descriptor_heap *SamplerHeap = nullptr;
     std::vector<leis::texture *> Textures;
     std::vector<float2> TextureSizes;
+    float4 ClearColor = {};
     float2 ScreenSize;
     u32 FramesInFlight = 0;
     u32 MaxQuads = 0;
@@ -73,12 +77,23 @@ texture_handle UploadTexture(renderer *Renderer, u32 Width, u32 Height, const vo
     leis::DestroyGpuHeap(&Staging);
 
     if(!Texture) return {};
-    u32 Index = Renderer->Textures.size();
+    u32 Index = (u32)Renderer->Textures.size();
     Renderer->Textures.push_back(Texture);
     Renderer->TextureSizes.push_back(float2(Width, Height));
     leis::WriteTextureDescriptor(Renderer->TextureHeap, Index, Texture);
     return {.Index = Index};
 }
+
+void Flush(renderer *Renderer, leis::command_buffer *Command)
+{
+    if(Renderer->QuadCount == 0) return;
+    leis::SetTextureDescriptorHeap(Command, Renderer->TextureHeap);
+    leis::SetSamplerDescriptorHeap(Command, Renderer->SamplerHeap);
+    const quad_root Root = {.Quads = Renderer->Quads[Renderer->Slot].Gpu, .ScreenSize = Renderer->ScreenSize};
+    leis::BindPSO(Command, Renderer->QuadPSO);
+    leis::Draw(Command, Root, 6, Renderer->QuadCount);
+}
+
 } // namespace
 
 [[nodiscard]] renderer *CreateRenderer(const renderer_desc *Desc)
@@ -105,6 +120,20 @@ texture_handle UploadTexture(renderer *Renderer, u32 Width, u32 Height, const vo
         DestroyRenderer(Renderer);
         return nullptr;
     }
+    for(u32 I = 0; I < Desc->FramesInFlight; ++I)
+    {
+        if(Renderer->Pools[I] = leis::CreateCommandPool(Desc->Device); !Renderer->Pools[I])
+        {
+            DestroyRenderer(Renderer);
+            return nullptr;
+        }
+    }
+    if(Renderer->FrameCompletion.Semaphore = leis::CreateTimelineSemaphore(Desc->Device); !Renderer->FrameCompletion.Semaphore)
+    {
+        DestroyRenderer(Renderer);
+        return nullptr;
+    }
+
     u64 Offset = 0;
     for(u32 I = 0; I < Desc->FramesInFlight; ++I)
     {
@@ -146,11 +175,17 @@ texture_handle UploadTexture(renderer *Renderer, u32 Width, u32 Height, const vo
 void DestroyRenderer(renderer *Renderer)
 {
     if(!Renderer) return;
+    if(Renderer->Device) leis::WaitIdle(Renderer->Device);
     for(leis::texture *Texture : Renderer->Textures) leis::DestroyTexture(Texture);
     if(Renderer->SamplerHeap) leis::DestroySamplerDescriptorHeap(Renderer->SamplerHeap);
     if(Renderer->TextureHeap) leis::DestroyTextureDescriptorHeap(Renderer->TextureHeap);
     if(Renderer->UploadCompletion.Semaphore) leis::DestroyTimelineSemaphore(Renderer->UploadCompletion.Semaphore);
     if(Renderer->UploadPool) leis::DestroyCommandPool(Renderer->UploadPool);
+    if(Renderer->FrameCompletion.Semaphore) leis::DestroyTimelineSemaphore(Renderer->FrameCompletion.Semaphore);
+    for(u32 I = 0; I < Renderer->FramesInFlight; ++I)
+    {
+        if(Renderer->Pools[I]) leis::DestroyCommandPool(Renderer->Pools[I]);
+    }
     if(Renderer->Heap.Owner) leis::DestroyGpuHeap(&Renderer->Heap);
     if(Renderer->QuadPSO) leis::DestroyPSO(Renderer->QuadPSO);
     delete Renderer;
@@ -170,22 +205,54 @@ texture_handle LoadTexture(renderer *Renderer, const char *Path)
     return Handle;
 }
 
-void BeginFrame(renderer *Renderer, u32 Slot, float2 ScreenSize)
+bool BeginFrame(renderer *Renderer, float4 ClearColor)
 {
-    assert(Slot < Renderer->FramesInFlight);
-    Renderer->ScreenSize = ScreenSize;
-    Renderer->Slot = Slot;
+    assert(!Renderer->Commands && "leis2d: EndFrame not called");
+    Renderer->ClearColor = ClearColor;
+    const u64 Value = Renderer->FrameCompletion.Value;
+    Renderer->Slot = Value % Renderer->FramesInFlight;
+    if(Value >= Renderer->FramesInFlight)
+    {
+        leis::WaitTimeline({.Semaphore = Renderer->FrameCompletion.Semaphore, .Value = Value - Renderer->FramesInFlight + 1});
+    }
+    leis::command_pool *Pool = Renderer->Pools[Renderer->Slot];
+    leis::ResetCommandPool(Pool);
+
+    leis::command_buffer *Command = leis::BeginCommands(Pool);
+    if(!leis::Acquire(Command)) return false;
+
+    int Width = 0, Height = 0;
+    leis::GetSwapchainExtent(Renderer->Device, &Width, &Height);
+
+    Renderer->ScreenSize = float2(Width, Height);
+    Renderer->Commands = Command;
     Renderer->QuadCount = 0;
+    return true;
 }
 
-void Flush(renderer *Renderer, leis::command_buffer *Command)
+void EndFrame(renderer *Renderer)
 {
-    if(Renderer->QuadCount == 0) return;
-    leis::SetTextureDescriptorHeap(Command, Renderer->TextureHeap);
-    leis::SetSamplerDescriptorHeap(Command, Renderer->SamplerHeap);
-    const quad_root Root = {.Quads = Renderer->Quads[Renderer->Slot].Gpu, .ScreenSize = Renderer->ScreenSize};
-    leis::BindPSO(Command, Renderer->QuadPSO);
-    leis::Draw(Command, Root, 6, Renderer->QuadCount);
+    assert(Renderer->Commands && "leis2d: BeginFrame not called");
+
+    const float4 ClearColor = Renderer->ClearColor;
+    const leis::rendering_desc RenderingDesc = {
+        .Colors = {{.Clear = {ClearColor.x, ClearColor.y, ClearColor.z, ClearColor.w}}},
+        .ColorCount = 1,
+    };
+    leis::BeginRendering(Renderer->Commands, &RenderingDesc);
+    Flush(Renderer, Renderer->Commands);
+    leis::EndRendering(Renderer->Commands);
+    leis::EndCommands(Renderer->Commands);
+    Renderer->FrameCompletion.Value++;
+    const leis::submit_desc SubmitDesc = {.Commands = Renderer->Commands, .Completion = Renderer->FrameCompletion};
+    leis::SubmitAndPresent(&SubmitDesc);
+    Renderer->Commands = nullptr;
+}
+
+leis::command_buffer *GetFrameCommands(renderer *Renderer)
+{
+    assert(Renderer->Commands && "leis2d: BeginFrame not called");
+    return Renderer->Commands;
 }
 
 void DrawRect(renderer *Renderer, float2 Position, float2 Size, float4 Tint) { DrawSprite(Renderer, {}, Position, Size, Tint); }

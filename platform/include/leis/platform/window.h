@@ -15,5 +15,6 @@ native_window GetNativeWindow(window *Window);
 [[nodiscard]] bool WindowShouldClose(window *Window);
 f64 GetTime();
 
+void WaitEvents(window *Window, input *Input = nullptr);
 void PumpEvents(window *Window, input *Input = nullptr);
 } // namespace leis

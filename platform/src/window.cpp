@@ -279,6 +279,12 @@ bool WindowShouldClose(window *Window) { return !Window->Handle || glfwWindowSho
 
 f64 GetTime() { return glfwGetTime(); }
 
+void WaitEvents(window *Window, input *Input)
+{
+    BeginEvents(Window, Input);
+    glfwWaitEvents();
+}
+
 void PumpEvents(window *Window, input *Input)
 {
     BeginEvents(Window, Input);

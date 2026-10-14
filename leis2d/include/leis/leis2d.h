@@ -33,8 +33,10 @@ void DestroyRenderer(renderer *Renderer);
 
 [[nodiscard]] texture_handle LoadTexture(renderer *Renderer, const char *Path);
 
-void BeginFrame(renderer *Renderer, u32 Slot, float2 ScreenSize);
-void Flush(renderer *Renderer, leis::command_buffer *Command);
+[[nodiscard]] bool BeginFrame(renderer *Renderer, float4 ClearColor = {1.0f, 0.9f, 0.2f, 1.0f});
+void EndFrame(renderer *Renderer);
+[[nodiscard]] leis::command_buffer *GetFrameCommands(renderer *Renderer);
+
 void DrawRect(renderer *Renderer, float2 Position, float2 Size, float4 Tint = {1.0f, 1.0f, 1.0f, 1.0f});
 void DrawSprite(renderer *Renderer, texture_handle Texture, float2 Position, float2 Size, float4 Tint = {1.0f, 1.0f, 1.0f, 1.0f});
 void DrawSprite(renderer *Renderer, texture_handle Texture, rect Src, float2 Position, float2 Size, float4 Tint = {1.0f, 1.0f, 1.0f, 1.0f});

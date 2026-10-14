@@ -13,8 +13,6 @@ struct app
 {
     leis::window *Window = nullptr;
     leis::device *Device = nullptr;
-    leis::command_pool *Pools[FRAMES_IN_FLIGHT] = {};
-    leis::timeline_point Completion = {};
     leis2d::renderer *Renderer = nullptr;
     leis2d::texture_handle Tileset = {};
 };
@@ -32,27 +30,13 @@ int main()
     {
         leis::PumpEvents(App.Window);
 
-        if(App.Completion.Value >= FRAMES_IN_FLIGHT) leis::WaitTimeline({.Semaphore = App.Completion.Semaphore, .Value = App.Completion.Value - 1});
-        leis::command_pool *Pool = App.Pools[App.Completion.Value % FRAMES_IN_FLIGHT];
-        leis::ResetCommandPool(Pool);
-
-        leis::command_buffer *Command = leis::BeginCommands(Pool);
-        if(!leis::Acquire(Command)) continue;
-
-        int Width = 0, Height = 0;
-        leis::GetSwapchainExtent(App.Device, &Width, &Height);
-
-        const leis::rendering_desc BatchPass = {.Colors = {{.Clear = {0.1f, 0.1f, 0.1f, 1.0f}}}};
-        leis::BeginRendering(Command, &BatchPass);
-        leis2d::BeginFrame(App.Renderer, App.Completion.Value % FRAMES_IN_FLIGHT, float2(Width, Height));
+        if(!leis2d::BeginFrame(App.Renderer))
+        {
+            leis::WaitEvents(App.Window);
+            continue;
+        }
         leis2d::DrawSprite(App.Renderer, App.Tileset, {{1 * TILE, 0 * TILE}, {TILE, TILE}}, {320.f, 240.f}, {16.f, 16.f});
-        leis2d::Flush(App.Renderer, Command);
-        leis::EndRendering(Command);
-        leis::EndCommands(Command);
-
-        App.Completion.Value++;
-        const leis::submit_desc SubmitDesc = {.Commands = Command, .Completion = App.Completion};
-        leis::SubmitAndPresent(&SubmitDesc);
+        leis2d::EndFrame(App.Renderer);
     }
 
     DestroyApp(&App);
@@ -65,13 +49,6 @@ static bool InitApp(app *App)
 
     const leis::device_desc DeviceDesc = {.Window = leis::GetNativeWindow(App->Window)};
     if(App->Device = leis::InitDevice(&DeviceDesc); !App->Device) return false;
-
-    for(u32 I = 0; I < FRAMES_IN_FLIGHT; ++I)
-    {
-        if(App->Pools[I] = leis::CreateCommandPool(App->Device); !App->Pools[I]) return false;
-    }
-
-    if(App->Completion.Semaphore = leis::CreateTimelineSemaphore(App->Device); !App->Completion.Semaphore) return false;
 
     const leis2d::renderer_desc RendererDesc = {
         .Device = App->Device,
@@ -87,13 +64,7 @@ static bool InitApp(app *App)
 static void DestroyApp(app *App)
 {
     if(!App) return;
-    if(App->Device) leis::WaitIdle(App->Device);
     if(App->Renderer) leis2d::DestroyRenderer(App->Renderer);
-    if(App->Completion.Semaphore) leis::DestroyTimelineSemaphore(App->Completion.Semaphore);
-    for(u32 I = 0; I < FRAMES_IN_FLIGHT; ++I)
-    {
-        if(App->Pools[I]) leis::DestroyCommandPool(App->Pools[I]);
-    }
     if(App->Device) leis::DestroyDevice(App->Device);
     if(App->Window) leis::CloseWindow(App->Window);
 }
