@@ -1,6 +1,7 @@
 add_library(leis2d STATIC include/leis/leis2d.h src/leis2d.cpp)
 
 add_subdirectory(third_party/stb)
+add_subdirectory(third_party/lua)
 
 add_library(leis::leis2d ALIAS leis2d)
 target_include_directories(leis2d PUBLIC ${CMAKE_CURRENT_SOURCE_DIR}/include)
