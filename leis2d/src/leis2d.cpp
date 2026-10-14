@@ -41,6 +41,14 @@ struct renderer
     u32 QuadCount = 0;
 };
 
+struct transform_tree
+{
+    u32 Capacity = 0;
+    std::vector<u32> Parents;
+    std::vector<local_transform> Locals;
+    std::vector<transform2d> Worlds;
+};
+
 namespace
 {
 texture_handle UploadTexture(renderer *Renderer, u32 Width, u32 Height, const void *Pixels)
@@ -262,10 +270,74 @@ leis::command_buffer *GetFrameCommands(renderer *Renderer)
     return Renderer->Commands;
 }
 
+transform_tree *CreateTransformTree(u32 Capacity)
+{
+    transform_tree *Tree = new transform_tree{.Capacity = Capacity};
+    Tree->Parents.reserve(Capacity);
+    Tree->Locals.reserve(Capacity);
+    Tree->Worlds.reserve(Capacity);
+    return Tree;
+}
+
+void DestroyTransformTree(transform_tree *Tree)
+{
+    if(!Tree) return;
+    delete Tree;
+}
+
+node AddNode(transform_tree *Tree, node Parent, local_transform Local)
+{
+    const u32 Index = (u32)Tree->Locals.size();
+    assert(Index < Tree->Capacity && "leis2d: transform tree full");
+    const u32 ParentIndex = Parent.Index;
+    assert(ParentIndex == ~0u || ParentIndex < Index);
+    if(Parent.Index == ~0u)
+    {
+        Tree->Worlds.push_back(MakeTransform(Local));
+    }
+    else
+    {
+        Tree->Worlds.push_back(Combine(Tree->Worlds[Parent.Index], MakeTransform(Local)));
+    }
+
+    Tree->Parents.push_back(Parent.Index);
+    Tree->Locals.push_back(Local);
+    return {.Index = Index};
+}
+
+local_transform *GetLocal(transform_tree *Tree, node Node)
+{
+    assert(Node.Index < Tree->Locals.size());
+    return &Tree->Locals[Node.Index];
+}
+
+transform2d GetWorld(const transform_tree *Tree, node Node)
+{
+    assert(Node.Index < Tree->Worlds.size());
+    return Tree->Worlds[Node.Index];
+}
+
+void UpdateWorld(transform_tree *Tree)
+{
+    for(u32 I = 0; I < (u32)Tree->Locals.size(); ++I)
+    {
+        const transform2d Local = MakeTransform(Tree->Locals[I]);
+        const u32 Parent = Tree->Parents[I];
+        if(Parent == ~0u)
+        {
+            Tree->Worlds[I] = Local;
+        }
+        else
+        {
+            Tree->Worlds[I] = Combine(Tree->Worlds[Parent], Local);
+        }
+    }
+}
+
 transform2d MakeTransform(local_transform Local)
 {
-    float Cos = cosf(Local.Rotation);
-    float Sin = sinf(Local.Rotation);
+    f32 Cos = cosf(Local.Rotation);
+    f32 Sin = sinf(Local.Rotation);
     return {
         .X = float2(Cos, Sin) * Local.Scale.x,
         .Y = float2(-Sin, Cos) * Local.Scale.y,
@@ -274,6 +346,17 @@ transform2d MakeTransform(local_transform Local)
 }
 
 float2 TransformPoint(const transform2d &Transform, float2 Point) { return Transform.Origin + Transform.X * Point.x + Transform.Y * Point.y; }
+
+float2 TransformVector(const transform2d &Transform, float2 Vector) { return Transform.X * Vector.x + Transform.Y * Vector.y; }
+
+transform2d Combine(const transform2d &Parent, const transform2d &Child)
+{
+    return {
+        .X = TransformVector(Parent, Child.X),
+        .Y = TransformVector(Parent, Child.Y),
+        .Origin = TransformPoint(Parent, Child.Origin),
+    };
+}
 
 void DrawRect(renderer *Renderer, float2 Position, float2 Size, float4 Tint)
 {

@@ -40,7 +40,7 @@ struct rect
 
 struct sprite
 {
-    transform2d Transform = {};
+    transform2d Transform = {.X = {1.0f, 0.0f}, .Y = {0.0f, 1.0f}, .Origin = {0.0f, 0.0f}};
     float2 Size = {0, 0};
     float2 Pivot = {0.5f, 0.5f};
     rect Source = {};
@@ -70,12 +70,13 @@ void EndFrame(renderer *Renderer);
 void DestroyTransformTree(transform_tree *Tree);
 [[nodiscard]] node AddNode(transform_tree *Tree, node Parent = {}, local_transform Local = {});
 local_transform *GetLocal(transform_tree *Tree, node Node);
+transform2d GetWorld(const transform_tree *Tree, node Node);
+void UpdateWorld(transform_tree *Tree);
 
 [[nodiscard]] transform2d MakeTransform(local_transform Local);
 [[nodiscard]] float2 TransformPoint(const transform2d &Transform, float2 Point);
-
-transform2d GetWorld(const transform_tree *Tree, node Node);
-void UpdateWorld(transform_tree *Tree);
+[[nodiscard]] float2 TransformVector(const transform2d &Transform, float2 Vector);
+[[nodiscard]] transform2d Combine(const transform2d &Parent, const transform2d &Child);
 
 void DrawRect(renderer *Renderer, float2 Position, float2 Size, float4 Tint = {1.0f, 1.0f, 1.0f, 1.0f});
 void DrawSprite(renderer *Renderer, float2 Position, float2 Size, texture_handle Texture, float4 Tint = {1.0f, 1.0f, 1.0f, 1.0f});

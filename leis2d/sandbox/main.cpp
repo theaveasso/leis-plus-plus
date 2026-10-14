@@ -16,6 +16,9 @@ struct app
     leis2d::renderer *Renderer = nullptr;
     leis2d::camera Camera = {.Position = float2((f32)WINDOW_WIDTH / 2, (f32)WINDOW_HEIGHT / 2), .Zoom = 1.0f};
     leis2d::texture_handle Tileset = {};
+    leis2d::transform_tree *Tree = nullptr;
+    leis2d::node Base = {};
+    leis2d::node Head = {};
 };
 
 [[nodiscard]] static bool InitApp(app *App);
@@ -26,7 +29,7 @@ int main()
     app App = {};
     bool AppOkay = InitApp(&App);
 
-    // const float TILE = 16.f;
+    const float Tile = 16.f;
     static f32 Angle = 0.0f;
     while(AppOkay && !leis::WindowShouldClose(App.Window))
     {
@@ -39,9 +42,20 @@ int main()
             leis::WaitEvents(App.Window);
             continue;
         }
+
+        leis2d::GetLocal(App.Tree, App.Base)->Rotation += Angle;
+        leis2d::GetLocal(App.Tree, App.Head)->Scale = float2(S);
+        leis2d::UpdateWorld(App.Tree);
         leis2d::DrawSprite(App.Renderer,
             {
-                .Transform = leis2d::MakeTransform({.Position = {320, 240}, .Scale = float2(S), .Rotation = Angle}),
+                .Transform = leis2d::GetWorld(App.Tree, App.Base),
+                .Source = {{1 * Tile, 0 * Tile}, {Tile, Tile}},
+                .Texture = App.Tileset,
+            });
+        leis2d::DrawSprite(App.Renderer,
+            {
+                .Transform = leis2d::GetWorld(App.Tree, App.Head),
+                .Source = {{2 * Tile, 0 * Tile}, {Tile, Tile}},
                 .Texture = App.Tileset,
             });
         leis2d::EndFrame(App.Renderer);
@@ -66,12 +80,16 @@ static bool InitApp(app *App)
     if(App->Renderer = leis2d::CreateRenderer(&RendererDesc); !App->Renderer) return false;
 
     App->Tileset = leis2d::LoadTexture(App->Renderer, ASSETS_DIR "tilesets/Dungeon_Tiles.png");
+    App->Tree = leis2d::CreateTransformTree(64);
+    App->Base = leis2d::AddNode(App->Tree, {}, {.Position = float2(320.f, 240.f)});
+    App->Head = leis2d::AddNode(App->Tree, App->Base, {.Position = float2(0.f, -20.f)});
     return true;
 }
 
 static void DestroyApp(app *App)
 {
     if(!App) return;
+    if(App->Tree) leis2d::DestroyTransformTree(App->Tree);
     if(App->Renderer) leis2d::DestroyRenderer(App->Renderer);
     if(App->Device) leis::DestroyDevice(App->Device);
     if(App->Window) leis::CloseWindow(App->Window);
