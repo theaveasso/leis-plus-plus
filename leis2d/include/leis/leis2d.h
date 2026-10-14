@@ -7,11 +7,29 @@
 namespace leis2d
 {
 struct renderer;
+struct transform_tree;
 
 struct camera
 {
     float2 Position = {0.0f, 0.0f};
     f32 Zoom = 1.0f;
+};
+
+struct node
+{
+    u32 Index = ~0u;
+};
+
+struct texture_handle
+{
+    u32 Index = 0;
+};
+
+struct local_transform
+{
+    float2 Position = {0.0f, 0.0f};
+    float2 Scale = {1.0f, 1.0f};
+    f32 Rotation = 0;
 };
 
 struct rect
@@ -20,9 +38,14 @@ struct rect
     float2 Size;
 };
 
-struct texture_handle
+struct sprite
 {
-    u32 Index = 0;
+    transform2d Transform = {};
+    float2 Size = {0, 0};
+    float2 Pivot = {0.5f, 0.5f};
+    rect Source = {};
+    texture_handle Texture;
+    float4 Tint = {1.0f, 1.0f, 1.0f, 1.0f};
 };
 
 struct renderer_desc
@@ -43,7 +66,19 @@ void DestroyRenderer(renderer *Renderer);
 void EndFrame(renderer *Renderer);
 [[nodiscard]] leis::command_buffer *GetFrameCommands(renderer *Renderer);
 
+[[nodiscard]] transform_tree *CreateTransformTree(u32 Capacity);
+void DestroyTransformTree(transform_tree *Tree);
+[[nodiscard]] node AddNode(transform_tree *Tree, node Parent = {}, local_transform Local = {});
+local_transform *GetLocal(transform_tree *Tree, node Node);
+
+[[nodiscard]] transform2d MakeTransform(local_transform Local);
+[[nodiscard]] float2 TransformPoint(const transform2d &Transform, float2 Point);
+
+transform2d GetWorld(const transform_tree *Tree, node Node);
+void UpdateWorld(transform_tree *Tree);
+
 void DrawRect(renderer *Renderer, float2 Position, float2 Size, float4 Tint = {1.0f, 1.0f, 1.0f, 1.0f});
-void DrawSprite(renderer *Renderer, texture_handle Texture, float2 Position, float2 Size, float4 Tint = {1.0f, 1.0f, 1.0f, 1.0f});
-void DrawSprite(renderer *Renderer, texture_handle Texture, rect Src, float2 Position, float2 Size, float4 Tint = {1.0f, 1.0f, 1.0f, 1.0f});
+void DrawSprite(renderer *Renderer, float2 Position, float2 Size, texture_handle Texture, float4 Tint = {1.0f, 1.0f, 1.0f, 1.0f});
+void DrawSprite(renderer *Renderer, float2 Position, float2 Size, rect Src, texture_handle Texture, float4 Tint = {1.0f, 1.0f, 1.0f, 1.0f});
+void DrawSprite(renderer *Renderer, const sprite &Sprite);
 } // namespace leis2d

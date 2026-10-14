@@ -14,10 +14,16 @@ typedef uint u32;
 typedef float f32;
 #endif
 
+struct transform2d
+{
+    float2 X;
+    float2 Y;
+    float2 Origin;
+};
+
 struct quad_instance
 {
-    float2 Position;
-    float2 Size;
+    transform2d Transform;
     float4 UVRect;
     float4 Tint;
     u32 TextureIndex;
@@ -33,6 +39,7 @@ struct quad_root
 };
 
 #if defined(__cplusplus)
-static_assert(sizeof(quad_instance) == 52);
+static_assert(sizeof(transform2d) == 24);
+static_assert(sizeof(quad_instance) == 60);
 static_assert(sizeof(quad_root) == 32);
 #endif

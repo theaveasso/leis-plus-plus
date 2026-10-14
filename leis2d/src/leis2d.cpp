@@ -262,28 +262,59 @@ leis::command_buffer *GetFrameCommands(renderer *Renderer)
     return Renderer->Commands;
 }
 
-void DrawRect(renderer *Renderer, float2 Position, float2 Size, float4 Tint) { DrawSprite(Renderer, {}, Position, Size, Tint); }
-
-void DrawSprite(renderer *Renderer, texture_handle Texture, float2 Position, float2 Size, float4 Tint)
+transform2d MakeTransform(local_transform Local)
 {
-    const rect Whole = {.Position = {0.0f, 0.0f}, .Size = Renderer->TextureSizes[Texture.Index]};
-    DrawSprite(Renderer, Texture, Whole, Position, Size, Tint);
+    float Cos = cosf(Local.Rotation);
+    float Sin = sinf(Local.Rotation);
+    return {
+        .X = float2(Cos, Sin) * Local.Scale.x,
+        .Y = float2(-Sin, Cos) * Local.Scale.y,
+        .Origin = Local.Position,
+    };
 }
 
-void DrawSprite(renderer *Renderer, texture_handle Texture, rect Src, float2 Position, float2 Size, float4 Tint)
+float2 TransformPoint(const transform2d &Transform, float2 Point) { return Transform.Origin + Transform.X * Point.x + Transform.Y * Point.y; }
+
+void DrawRect(renderer *Renderer, float2 Position, float2 Size, float4 Tint)
 {
-    assert(Texture.Index < Renderer->TextureSizes.size());
-    assert(Texture.Index < Renderer->Textures.size());
+    DrawSprite(Renderer, {.Transform = MakeTransform({.Position = Position}), .Size = Size, .Tint = Tint});
+}
+
+void DrawSprite(renderer *Renderer, float2 Position, float2 Size, texture_handle Texture, float4 Tint)
+{
+    DrawSprite(Renderer, {.Transform = MakeTransform({.Position = Position}), .Size = Size, .Texture = Texture, .Tint = Tint});
+}
+
+void DrawSprite(renderer *Renderer, float2 Position, float2 Size, rect Src, texture_handle Texture, float4 Tint)
+{
+    DrawSprite(Renderer, {.Transform = MakeTransform({.Position = Position}), .Size = Size, .Source = Src, .Texture = Texture, .Tint = Tint});
+}
+
+void DrawSprite(renderer *Renderer, const sprite &Sprite)
+{
+    assert(Sprite.Texture.Index < Renderer->TextureSizes.size());
+    assert(Sprite.Texture.Index < Renderer->Textures.size());
     if(Renderer->QuadCount >= Renderer->MaxQuads) return;
-    const float2 TexSize = Renderer->TextureSizes[Texture.Index];
-    const float2 TopLeft = Src.Position / TexSize;
-    const float2 BottomRight = (Src.Position + Src.Size) / TexSize;
+
+    const float2 TexSize = Renderer->TextureSizes[Sprite.Texture.Index];
+
+    rect Source = Sprite.Source;
+    if(Source.Size.x == 0.f && Source.Size.y == 0.f) Source = {.Position = {0.f, 0.f}, .Size = TexSize};
+
+    float2 Size = Sprite.Size;
+    if(Size.x == 0 && Size.y == 0) Size = Source.Size;
+
+    const transform2d &T = Sprite.Transform;
+    const transform2d Final = {.X = T.X * Size.x, .Y = T.Y * Size.y, .Origin = TransformPoint(T, -Sprite.Pivot * Size)};
+
+    const float2 TopLeft = Source.Position / TexSize;
+    const float2 BottomRight = (Source.Position + Source.Size) / TexSize;
+
     Renderer->Quads[Renderer->Slot].Cpu[Renderer->QuadCount++] = {
-        .Position = Position,
-        .Size = Size,
+        .Transform = Final,
         .UVRect = {TopLeft.x, TopLeft.y, BottomRight.x, BottomRight.y},
-        .Tint = Tint,
-        .TextureIndex = Texture.Index,
+        .Tint = Sprite.Tint,
+        .TextureIndex = Sprite.Texture.Index,
     };
 }
 

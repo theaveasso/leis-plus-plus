@@ -19,16 +19,16 @@ static const float2 CORNERS[6] = {
 [shader("vertex")]
 VSOutput VertMain(uint VertexId : SV_VertexID, uint InstanceId : SV_InstanceID) {
     const quad_instance Quad = Root.Quads[InstanceId];
-    const float2 Local = CORNERS[VertexId] * Quad.Size;
-    const float2 Pixel = Quad.Position + Local;
-    const float2 Screen = (Pixel - Root.CameraPosition) * Root.CameraZoom + Root.ScreenSize / 2;
+
+    const float2 Corner = CORNERS[VertexId] + 0.5;
+    const float2 World = Quad.Transform.Origin + Quad.Transform.X * Corner.x + Quad.Transform.Y * Corner.y;
+    const float2 Screen = (World - Root.CameraPosition) * Root.CameraZoom + Root.ScreenSize / 2;
     const float2 Ndc = Screen / Root.ScreenSize * 2.0 - 1.0;
 
-    const float2 T = CORNERS[VertexId] + 0.5;
     VSOutput Output;
     Output.Position = float4(Ndc, 0.0, 1.0);
     Output.Color = Quad.Tint;
-    Output.UV = lerp(Quad.UVRect.xy, Quad.UVRect.zw, T);
+    Output.UV = lerp(Quad.UVRect.xy, Quad.UVRect.zw, Corner);
     Output.TextureIndex = Quad.TextureIndex;
     return Output;
 }
