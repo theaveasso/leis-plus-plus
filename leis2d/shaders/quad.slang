@@ -34,6 +34,6 @@ VSOutput VertMain(uint VertexId : SV_VertexID, uint InstanceId : SV_InstanceID) 
 
 [shader("fragment")]
 float4 FragMain(VSOutput Input) : SV_Target {
-    float4 Texel = Textures[Input.TextureIndex].Sample(Samplers[0], Input.UV);
+    float4 Texel = Textures[NonUniformResourceIndex(Input.TextureIndex)].Sample(Samplers[0], Input.UV);
     return Texel * Input.Color;
 }
