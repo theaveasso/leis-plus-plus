@@ -92,6 +92,7 @@ struct device_desc
 {
     native_window Window = {};
     const char *ApplicationName = "Leis";
+    bool TransparentSwapchain = false;
     u32 DesiredSwapchainImageCount = 3;
     format DesiredSwapchainFormat = format::FORMAT_BGRA8_UNORM;
 #if defined(NDEBUG)

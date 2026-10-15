@@ -235,7 +235,7 @@ void BeginEvents(window *Window, input *Input)
 }
 } // namespace
 
-[[nodiscard]] window *OpenWindow(int Width, int Height, const char *Title)
+[[nodiscard]] window *OpenWindow(const window_desc *Desc)
 {
     if(!glfwInit())
     {
@@ -243,14 +243,18 @@ void BeginEvents(window *Window, input *Input)
         return nullptr;
     }
     glfwWindowHint(GLFW_CLIENT_API, GLFW_NO_API);
-    glfwWindowHint(GLFW_RESIZABLE, GLFW_TRUE);
-    GLFWwindow *Handle = glfwCreateWindow(Width, Height, Title, nullptr, nullptr);
+    glfwWindowHint(GLFW_RESIZABLE, Desc->Resizable ? GLFW_TRUE : GLFW_FALSE);
+    glfwWindowHint(GLFW_TRANSPARENT_FRAMEBUFFER, Desc->Transparent ? GLFW_TRUE : GLFW_FALSE);
+    glfwWindowHint(GLFW_DECORATED, Desc->Decorated ? GLFW_TRUE : GLFW_FALSE);
+    glfwWindowHint(GLFW_FLOATING, Desc->Floating ? GLFW_TRUE : GLFW_FALSE);
+    GLFWwindow *Handle = glfwCreateWindow(Desc->Width, Desc->Height, Desc->Title, nullptr, nullptr);
     if(!Handle)
     {
         fprintf(stderr, "window: glfwCreateWindow failed");
         glfwTerminate();
         return nullptr;
     }
+
     glfwSetKeyCallback(Handle, KeyCallback);
     glfwSetMouseButtonCallback(Handle, MouseButtonCallback);
     glfwSetCursorPosCallback(Handle, CursorPosCallback);
@@ -266,6 +270,8 @@ void CloseWindow(window *Window)
     glfwTerminate();
 }
 
+bool IsFocused(window *Window) { return glfwGetWindowAttrib(Window->Handle, GLFW_FOCUSED); }
+
 native_window GetNativeWindow(window *Window)
 {
 #if defined(_WIN32)
@@ -274,6 +280,10 @@ native_window GetNativeWindow(window *Window)
     return {};
 #endif
 }
+
+void GetWindowPosition(window *Window, int *XPos, int *YPos) { glfwGetWindowPos(Window->Handle, XPos, YPos); }
+
+void SetWindowPosition(window *Window, int XPos, int YPos) { glfwSetWindowPos(Window->Handle, XPos, YPos); }
 
 bool WindowShouldClose(window *Window) { return !Window->Handle || glfwWindowShouldClose(Window->Handle); }
 
@@ -289,5 +299,21 @@ void PumpEvents(window *Window, input *Input)
 {
     BeginEvents(Window, Input);
     glfwPollEvents();
+}
+
+void WaitEventsTimeout(window *Window, input *Input, f64 Seconds)
+{
+    BeginEvents(Window, Input);
+    glfwWaitEventsTimeout(Seconds);
+}
+
+void SetMousePassthrough(window *Window, bool On) { glfwSetWindowAttrib(Window->Handle, GLFW_MOUSE_PASSTHROUGH, On ? GLFW_TRUE : GLFW_FALSE); }
+
+void PollCursorPosition(window *Window, f32 *X, f32 *Y)
+{
+    f64 PX = 0, PY = 0;
+    glfwGetCursorPos(Window->Handle, &PX, &PY);
+    *X = (f32)PX;
+    *Y = (f32)PY;
 }
 } // namespace leis

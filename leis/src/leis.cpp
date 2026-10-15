@@ -85,6 +85,7 @@ struct device
     u32 HeapMemoryType = ~0u;
     VkQueue Queue = VK_NULL_HANDLE;
     u32 QueueFamily = ~0u;
+    bool TransparentSwapchain = false;
     format SwapchainFormat = format::FORMAT_UNDEFINED;
     vkb::Swapchain Swapchain;
     bool SwapchainAcquired = false;
@@ -595,14 +596,17 @@ u32 BytesPerPixel(format Format)
     return 0;
 }
 
-bool RecreateSwapchain(device *Device)
+bool RecreateSwapchain(device *Device, const VkSurfaceCapabilitiesKHR &Capabilities)
 {
     WaitIdle(Device);
+    const bool HasPremul = (Capabilities.supportedCompositeAlpha & VK_COMPOSITE_ALPHA_PRE_MULTIPLIED_BIT_KHR) != 0;
+    if(Device->TransparentSwapchain && !HasPremul) fprintf(stderr, "leis: transparent swapchain unsupported, falling back to opaque\n");
     vkb::SwapchainBuilder SwapchainBuilder(Device->LogicalDevice);
     SwapchainBuilder //
         .set_old_swapchain(Device->Swapchain)
         .set_desired_min_image_count(Device->PresentContextCount)
         .set_desired_format({.format = ToVk(Device->SwapchainFormat), .colorSpace = VK_COLOR_SPACE_SRGB_NONLINEAR_KHR})
+        .set_composite_alpha_flags(Device->TransparentSwapchain && HasPremul ? VK_COMPOSITE_ALPHA_PRE_MULTIPLIED_BIT_KHR : VK_COMPOSITE_ALPHA_OPAQUE_BIT_KHR)
         .set_image_usage_flags(VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT)
         .set_desired_present_mode(VK_PRESENT_MODE_FIFO_KHR);
     auto SwapchainRet = SwapchainBuilder.build();
@@ -873,6 +877,7 @@ device *InitDevice(const device_desc *Desc)
     device *Device = new device{};
     Device->SwapchainFormat = Desc->DesiredSwapchainFormat;
     Device->PresentContextCount = Desc->DesiredSwapchainImageCount;
+    Device->TransparentSwapchain = Desc->TransparentSwapchain;
 
     vkb::InstanceBuilder InstanceBuilder;
     InstanceBuilder //
@@ -992,7 +997,15 @@ device *InitDevice(const device_desc *Desc)
     }
     Device->HeapMemoryType = MemoryType;
 
-    if(!RecreateSwapchain(Device)) return AbortDeviceInit(Device);
+    VkSurfaceCapabilitiesKHR Capabilities = {};
+    if(const VkResult Ret =
+            Device->InstanceDispatchTable.getPhysicalDeviceSurfaceCapabilitiesKHR(Device->PhysicalDevice.physical_device, Device->Surface, &Capabilities);
+        Ret != VK_SUCCESS)
+    {
+        fprintf(stderr, "leis: InitDevice: getPhysicalDeviceSurfaceCapabilitiesKHR failed: %s\n", ToString(Ret));
+        return AbortDeviceInit(Device);
+    }
+    if(!RecreateSwapchain(Device, Capabilities)) return AbortDeviceInit(Device);
 
     const VkSemaphoreCreateInfo SemaphoreInfo = {.sType = VK_STRUCTURE_TYPE_SEMAPHORE_CREATE_INFO};
     const VkFenceCreateInfo FenceInfo = {.sType = VK_STRUCTURE_TYPE_FENCE_CREATE_INFO};
@@ -1637,7 +1650,7 @@ bool Acquire(command_buffer *Commands)
     const VkExtent2D Extent = Swapchain.extent;
     if(!Swapchain.swapchain || Device->SwapchainRecreate || CurrentExtent.width != Extent.width || CurrentExtent.height != Extent.height)
     {
-        if(!RecreateSwapchain(Device)) return false;
+        if(!RecreateSwapchain(Device, Capabilities)) return false;
     }
 
     if(Ctx.PresentPending)
