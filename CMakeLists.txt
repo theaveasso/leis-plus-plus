@@ -9,18 +9,16 @@ set(CMAKE_CXX_FLAGS "/DWIN32 /D_WINDOWS")
 list(APPEND CMAKE_MODULE_PATH "${CMAKE_CURRENT_SOURCE_DIR}/cmake")
 include(LeisShaders)
 include(LeisCompiler)
+include(LeisDependencies)
 
-option(LEIS_BUILD_EXAMPLES "Build LEIS examples" ON)
-
-find_package(Vulkan REQUIRED COMPONENTS glslc)
-find_package(vk-bootstrap CONFIG REQUIRED)
-find_package(glfw3 CONFIG REQUIRED)
-find_package(glm CONFIG REQUIRED)
+option(LEIS_BUILD_EXAMPLES  "Build LEIS examples" OFF)
 
 add_subdirectory(base)
 add_subdirectory(platform)
 add_subdirectory(leis)
 add_subdirectory(leis2d)
+
+add_subdirectory(game)
 
 if(LEIS_BUILD_EXAMPLES)
     add_subdirectory(examples)

@@ -1,0 +1,6 @@
+find_package(Vulkan REQUIRED COMPONENTS glslc)
+find_package(vk-bootstrap CONFIG REQUIRED)
+find_package(glfw3 CONFIG REQUIRED)
+find_package(glm CONFIG REQUIRED)
+find_package(Lua REQUIRED)
+find_package(Stb REQUIRED)

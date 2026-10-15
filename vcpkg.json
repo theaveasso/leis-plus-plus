@@ -1,10 +1,6 @@
 {
   "builtin-baseline": "0bc1a55f422ceb190877234b3ba88c372f04c485",
-  "dependencies": [
-    "glfw3",
-    "vk-bootstrap",
-    "glm"
-  ],
+  "dependencies": ["glfw3", "glm", "lua", "vk-bootstrap", "stb"],
   "overrides": [
     {
       "name": "vulkan-headers",
