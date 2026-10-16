@@ -20,6 +20,7 @@ struct lane
 {
     s32 Length = LANE_STRAIGHT;
     s32 Used = 0;
+    s32 Stop = 0;
     std::vector<s32> Gaps;
     std::vector<u16> Items;
 };

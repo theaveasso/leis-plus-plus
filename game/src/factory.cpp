@@ -233,6 +233,8 @@ void RebuildFactory(const world &World, const assets &Assets, factory *Factory)
     {
         const belt_piece &Last = Line.Pieces.back();
         Line.Output = FindOutput(Context, Last.Tile, Last.Out);
+        const s32 Stop = (Line.Output.Kind == output_kind::SIDELOAD) ? ITEM_SPACING : 0;
+        for(lane &Lane : Line.Lanes) Lane.Stop = Stop;
     }
     RestoreItems(Lines, Context.PieceAt, Saved);
 

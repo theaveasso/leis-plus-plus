@@ -85,7 +85,7 @@ void UpdateLane(lane &Lane, s32 Speed)
 {
     for(size_t I = 0; I < Lane.Gaps.size(); ++I)
     {
-        s32 MinV = (I == 0) ? 0 : ITEM_SPACING;
+        s32 MinV = (I == 0) ? Lane.Stop : ITEM_SPACING;
         if(Lane.Gaps[I] > MinV)
         {
             const s32 Step = Min(Speed, Lane.Gaps[I] - MinV);
@@ -96,12 +96,14 @@ void UpdateLane(lane &Lane, s32 Speed)
     }
 }
 
-bool IsLaneFrontReady(const lane &Lane) { return !Lane.Gaps.empty() && Lane.Gaps[0] == 0; }
+bool IsLaneFrontReady(const lane &Lane) { return !Lane.Gaps.empty() && Lane.Gaps[0] <= Lane.Stop; }
 
 u16 PopLaneFront(lane &Lane)
 {
     assert(IsLaneFrontReady(Lane));
     u16 Item = Lane.Items[0];
+    if(Lane.Gaps.size() > 1) Lane.Gaps[1] += Lane.Gaps[0];
+    else Lane.Used -= Lane.Gaps[0];
     Lane.Gaps.erase(Lane.Gaps.begin());
     Lane.Items.erase(Lane.Items.begin());
     return Item;
