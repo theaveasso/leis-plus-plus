@@ -9,6 +9,8 @@ namespace leis2d
 struct renderer;
 struct transform_tree;
 
+inline constexpr u32 INVALID_INDEX = ~0u;
+
 struct camera
 {
     float2 Position = {0.0f, 0.0f};
@@ -17,7 +19,7 @@ struct camera
 
 struct node
 {
-    u32 Index = ~0u;
+    u32 Index = INVALID_INDEX;
 };
 
 struct texture_handle
@@ -59,6 +61,10 @@ struct renderer_desc
 
 [[nodiscard]] renderer *CreateRenderer(const renderer_desc *Desc);
 void DestroyRenderer(renderer *Renderer);
+
+[[nodiscard]] inline bool IsValid(texture_handle H) { return H.Index != INVALID_INDEX; }
+
+[[nodiscard]] inline bool IsValid(node N) { return N.Index != INVALID_INDEX; }
 
 [[nodiscard]] texture_handle LoadTexture(renderer *Renderer, const char *Path);
 

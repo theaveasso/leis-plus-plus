@@ -212,7 +212,7 @@ texture_handle LoadTexture(renderer *Renderer, const char *Path)
     if(!Pixels)
     {
         fprintf(stderr, "leis2d: LoadTexture stbi_load faild: '%s' %s\n", Path, stbi_failure_reason());
-        return {};
+        return {INVALID_INDEX};
     }
     const texture_handle Handle = UploadTexture(Renderer, (u32)Width, (u32)Height, Pixels);
     stbi_image_free(Pixels);
