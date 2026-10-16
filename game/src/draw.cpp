@@ -4,7 +4,10 @@
 
 #include <leis/math.h>
 
+constexpr float4 CHECKER_LIGHT = float4(1.0f, 1.0f, 1.0f, 1.0f);
+constexpr float4 CHECKER_DARK = float4(0.85f, 0.85f, 0.85f, 1.0f);
 constexpr float4 BELT_ARROW_COLOR = float4(0.8f, 0.8f, 0.85f, 1.0f);
+constexpr f32 QUARTER_TURN = 1.5707963f;
 constexpr float4 GHOST_COLOR = float4(1.0f, 1.0f, 1.0f, 0.35f);
 constexpr float2 ITEM_DIM = TILE_DIM * 0.22f;
 constexpr float4 LINE_COLORS[] = {
@@ -26,8 +29,8 @@ void DrawWorld(leis2d::renderer *Renderer, const world &World, const sprite_asse
             if(!(T.Flags & TILE_OWNED)) continue;
 
             const int2 Tile = GetChunkTile(Chunk.Position, GetIndexLocal(I));
-            const float4 Shade = ((Tile.x + Tile.y) & 1) ? float4(0.85f, 0.85f, 0.85f, 1.0f) : float4(1.0f, 1.0f, 1.0f, 1.0f);
-            leis2d::DrawSprite(Renderer, GetTileCenter(Tile), TILE_DIM, Ground.Source, Ground.Texture, Shade);
+            const float4 Tint = ((Tile.x + Tile.y) & 1) ? CHECKER_DARK : CHECKER_LIGHT;
+            leis2d::DrawSprite(Renderer, GetTileCenter(Tile), TILE_DIM, Ground.Source, Ground.Texture, Tint);
         }
     }
 }
@@ -83,7 +86,7 @@ static float2 GetPiecePoint(const belt_piece &Piece, s32 Side, f32 T)
 
     const float2 Pivot = Center - In * 0.5f + Out * 0.5f;
     const f32 Radius = 0.5f + Offset * glm::dot(Left, -Out);
-    const f32 Angle = T * 1.5707963f;
+    const f32 Angle = T * QUARTER_TURN;
     return (Pivot + (-Out * std::cos(Angle) + In * std::sin(Angle)) * Radius) * TILE_SIZE;
 }
 

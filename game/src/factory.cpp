@@ -7,19 +7,19 @@
 
 constexpr u64 SOURCE_INTERVAL = 30;
 
-static bool FeedsInto(world &World, int2 From, int2 To)
-{
-    const tile *T = FindTile(World, From);
-    return T && T->BeltDir != dir::NONE && From + GetDirectionStep(T->BeltDir) == To;
-}
-
-static dir GetBeltDir(world &World, int2 Tile)
+static dir GetBeltDir(const world &World, int2 Tile)
 {
     const tile *T = FindTile(World, Tile);
     return T ? T->BeltDir : dir::NONE;
 }
 
-static bool FindUpstream(world &World, int2 Tile, int2 *Upstream)
+static bool FeedsInto(const world &World, int2 From, int2 To)
+{
+    const dir Direction = GetBeltDir(World, From);
+    return Direction != dir::NONE && From + GetDirectionStep(Direction) == To;
+}
+
+static bool FindUpstream(const world &World, int2 Tile, int2 *Upstream)
 {
     const dir Out = GetBeltDir(World, Tile);
     if(Out == dir::NONE) return false;
@@ -38,7 +38,7 @@ static bool FindUpstream(world &World, int2 Tile, int2 *Upstream)
     return true;
 }
 
-static bool FindDownstream(world &World, int2 Tile, int2 *Downstream)
+static bool FindDownstream(const world &World, int2 Tile, int2 *Downstream)
 {
     const int2 Next = Tile + GetDirectionStep(GetBeltDir(World, Tile));
     int2 Upstream;
@@ -47,7 +47,7 @@ static bool FindDownstream(world &World, int2 Tile, int2 *Downstream)
     return true;
 }
 
-static belt_piece MakePiece(world &World, int2 Tile)
+static belt_piece MakePiece(const world &World, int2 Tile)
 {
     const dir Out = GetBeltDir(World, Tile);
     int2 Upstream;
@@ -55,11 +55,11 @@ static belt_piece MakePiece(world &World, int2 Tile)
     return {.Tile = Tile, .In = In, .Out = Out};
 }
 
-static void AddLine(world &World, int2 Start, std::unordered_set<u64> *Visited, std::vector<belt_line> *Lines)
+static void AddLine(const world &World, int2 Start, std::unordered_set<u64> *Visited, std::vector<belt_line> *Lines)
 {
     std::vector<belt_piece> Pieces;
     int2 Tile = Start;
-    while(Visited->insert(ChunkKey(Tile)).second)
+    while(Visited->insert(MakeKey(Tile)).second)
     {
         Pieces.push_back(MakePiece(World, Tile));
         if(!FindDownstream(World, Tile, &Tile)) break;
@@ -75,7 +75,7 @@ static void LinkLineOutput(std::vector<belt_line> &Lines, const std::unordered_m
     const belt_piece &Last = Line.Pieces.back();
     const int2 Next = Last.Tile + GetDirectionStep(Last.Out);
 
-    const auto It = PieceAt.find(ChunkKey(Next));
+    const auto It = PieceAt.find(MakeKey(Next));
     if(It == PieceAt.end())
     {
         Line.Output = line_output::OPEN;
@@ -144,7 +144,7 @@ static void RestoreItems(std::vector<belt_line> &Lines, const std::unordered_map
 {
     for(const saved_item &Saved : Items)
     {
-        const auto It = PieceAt.find(ChunkKey(Saved.Tile));
+        const auto It = PieceAt.find(MakeKey(Saved.Tile));
         if(It == PieceAt.end()) continue;
 
         const auto [L, P] = It->second;
@@ -157,7 +157,7 @@ static void RestoreItems(std::vector<belt_line> &Lines, const std::unordered_map
     }
 }
 
-void RebuildBeltLines(world &World, std::vector<belt_line> *Lines)
+void RebuildBeltLines(const world &World, std::vector<belt_line> *Lines)
 {
     std::vector<saved_item> Saved;
     SaveItems(*Lines, &Saved);
@@ -179,13 +179,13 @@ void RebuildBeltLines(world &World, std::vector<belt_line> *Lines)
     }
     for(int2 Tile : Belts)
     {
-        if(!Visited.count(ChunkKey(Tile))) AddLine(World, Tile, &Visited, Lines);
+        if(!Visited.count(MakeKey(Tile))) AddLine(World, Tile, &Visited, Lines);
     }
 
     std::unordered_map<u64, std::pair<s32, s32>> PieceAt;
     for(s32 L = 0; L < (s32)Lines->size(); ++L)
     {
-        for(s32 P = 0; P < (s32)(*Lines)[L].Pieces.size(); ++P) PieceAt[ChunkKey((*Lines)[L].Pieces[P].Tile)] = {L, P};
+        for(s32 P = 0; P < (s32)(*Lines)[L].Pieces.size(); ++P) PieceAt[MakeKey((*Lines)[L].Pieces[P].Tile)] = {L, P};
     }
     for(s32 L = 0; L < (s32)Lines->size(); ++L) LinkLineOutput(*Lines, PieceAt, L);
     RestoreItems(*Lines, PieceAt, Saved);
@@ -206,9 +206,11 @@ static void TickFactory(factory *Factory)
                     if(InsertLaneItem(Lane, Lane.Items[0])) PopLaneFront(Lane);
                     break;
                 case line_output::SIDELOAD:
+                {
                     lane &Target = Factory->Lines[Line.OutputLine].Lanes[Line.OutputSide];
                     if(InsertLaneItemAt(Target, Line.OutputPos, Lane.Items[0])) PopLaneFront(Lane);
                     break;
+                }
             }
         }
         UpdateBeltLine(Line, Factory->BeltSpeed);

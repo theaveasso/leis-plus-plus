@@ -16,5 +16,5 @@ struct factory
     u16 SourceItems[LANE_SIDE_COUNT] = {};
 };
 
-void RebuildBeltLines(world &World, std::vector<belt_line> *Lines);
+void RebuildBeltLines(const world &World, std::vector<belt_line> *Lines);
 void UpdateFactory(factory *Factory, f32 Dt);

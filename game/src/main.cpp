@@ -43,12 +43,11 @@ struct app
     const building_proto *Belt = nullptr;
 };
 
-bool static InitApp(app *App);
-void DestroyApp(app *App);
+static bool InitApp(app *App);
+static void DestroyApp(app *App);
+static void UpdateCamera(leis2d::camera &Camera, camera_controller &CameraController, const leis::input &Input, float2 ScreenSize, f32 Dt);
 
-void UpdateCamera(leis2d::camera &Camera, camera_controller &CameraController, const leis::input &Input, float2 ScreenSize, f32 Dt);
-
-void MakeStartIsland(world &World)
+static void MakeStartIsland(world &World)
 {
     for(s32 Y = -START_ISLAND_HALF; Y < START_ISLAND_HALF; ++Y)
     {
@@ -83,7 +82,7 @@ int main()
         f32 Dt = (f32)(Now - LastTime);
         LastTime = Now;
 
-        if(Dt > 0.1) Dt = 0.1;
+        Dt = Min(Dt, 0.1f);
         UpdateFactory(&Factory, Dt);
 
         leis::PumpEvents(App.Window, &App.Input);
@@ -115,7 +114,7 @@ int main()
     return EXIT_SUCCESS;
 }
 
-bool static InitApp(app *App)
+static bool InitApp(app *App)
 {
     const leis::window_desc WindowDesc = {
         .Width = WINDOW_WIDTH,
@@ -143,7 +142,7 @@ bool static InitApp(app *App)
     return true;
 }
 
-void DestroyApp(app *App)
+static void DestroyApp(app *App)
 {
     if(!App) return;
     leis2d::DestroyRenderer(App->Renderer);
@@ -151,8 +150,10 @@ void DestroyApp(app *App)
     leis::CloseWindow(App->Window);
 }
 
-void UpdateCamera(leis2d::camera &Camera, camera_controller &CameraController, const leis::input &Input, float2 ScreenSize, f32 Dt)
+static void UpdateCamera(leis2d::camera &Camera, camera_controller &CameraController, const leis::input &Input, float2 ScreenSize, f32 Dt)
 {
+    const float2 Mouse = {Input.MouseX, Input.MouseY};
+
     float2 Dir = {0.0f, 0.0f};
     if(leis::IsDown(Input.Keys[leis::key::KEY_W])) Dir.y -= 1;
     if(leis::IsDown(Input.Keys[leis::key::KEY_S])) Dir.y += 1;
@@ -164,7 +165,6 @@ void UpdateCamera(leis2d::camera &Camera, camera_controller &CameraController, c
 
     if(Input.WheelY != 0.0f)
     {
-        float2 Mouse = {Input.MouseX, Input.MouseY};
         float2 Before = ScreenToWorld(Camera.Position, Camera.Zoom, ScreenSize, Mouse);
         Camera.Zoom *= pow(CAMERA_ZOOM_STEP, Input.WheelY);
         Camera.Zoom = Clamp(CAMERA_ZOOM_MIN, CAMERA_ZOOM_MAX, Camera.Zoom);
@@ -173,7 +173,6 @@ void UpdateCamera(leis2d::camera &Camera, camera_controller &CameraController, c
     }
 
     leis::button Middle = Input.Mouse[leis::mouse_button::MOUSE_BUTTON_MIDDLE];
-    float2 Mouse = float2(Input.MouseX, Input.MouseY);
     if(leis::WasPressed(Middle))
     {
         CameraController.Active = true;
