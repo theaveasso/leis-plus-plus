@@ -174,7 +174,7 @@ static void RestoreItems(std::vector<belt_line> &Lines, const piece_map &PieceAt
         const auto [L, P] = It->second;
         belt_line &Line = Lines[L];
         const s32 Length = GetPieceLaneLength(Line.Pieces[P], Saved.Side);
-        s32 Pos = Length - Saved.Along * Length / Saved.Length;
+        s32 Pos = Line.Extend + Length - Saved.Along * Length / Saved.Length;
         for(size_t Q = P + 1; Q < Line.Pieces.size(); ++Q) Pos += GetPieceLaneLength(Line.Pieces[Q], Saved.Side);
         lane &Lane = Line.Lanes[Saved.Side];
         InsertLaneItemAt(Lane, Min(Pos, Lane.Length - ITEM_SPACING), Saved.Item);
@@ -233,8 +233,11 @@ void RebuildFactory(const world &World, const assets &Assets, factory *Factory)
     {
         const belt_piece &Last = Line.Pieces.back();
         Line.Output = FindOutput(Context, Last.Tile, Last.Out);
-        const s32 Stop = (Line.Output.Kind == output_kind::SIDELOAD) ? ITEM_SPACING : 0;
-        for(lane &Lane : Line.Lanes) Lane.Stop = Stop;
+        if(Line.Output.Kind == output_kind::SIDELOAD)
+        {
+            Line.Extend = SIDELOAD_REACH;
+            for(lane &Lane : Line.Lanes) Lane.Length += Line.Extend;
+        }
     }
     RestoreItems(Lines, Context.PieceAt, Saved);
 

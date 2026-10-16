@@ -8,6 +8,7 @@ constexpr s32 LANE_STRAIGHT = 256;
 constexpr s32 LANE_CURVE_INNER = 101;
 constexpr s32 LANE_CURVE_OUTER = 302;
 constexpr s32 ITEM_SPACING = 64;
+constexpr s32 SIDELOAD_REACH = LANE_STRAIGHT / 4;
 
 enum lane_side : u8
 {
@@ -20,7 +21,6 @@ struct lane
 {
     s32 Length = LANE_STRAIGHT;
     s32 Used = 0;
-    s32 Stop = 0;
     std::vector<s32> Gaps;
     std::vector<u16> Items;
 };
@@ -54,6 +54,7 @@ struct belt_line
     std::vector<belt_piece> Pieces;
     lane Lanes[LANE_SIDE_COUNT];
     belt_output Output;
+    s32 Extend = 0;
 };
 
 s32 GetPieceLaneLength(const belt_piece &Piece, s32 Side);

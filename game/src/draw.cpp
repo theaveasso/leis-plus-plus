@@ -95,6 +95,13 @@ static float2 GetPiecePoint(const belt_piece &Piece, s32 Side, f32 T)
 
 static float2 GetLinePoint(const belt_line &Line, s32 Side, s32 Along)
 {
+    const s32 Body = Line.Lanes[Side].Length - Line.Extend;
+    if(Along > Body)
+    {
+        const belt_piece &Last = Line.Pieces.back();
+        const float2 Out = float2(GetDirectionStep(Last.Out));
+        return GetPiecePoint(Last, Side, 1.0f) + Out * ((f32)(Along - Body) / LANE_STRAIGHT * TILE_SIZE);
+    }
     const belt_piece &Piece = Line.Pieces[FindPieceAt(Line, Side, &Along)];
     return GetPiecePoint(Piece, Side, (f32)Along / (f32)GetPieceLaneLength(Piece, Side));
 }
