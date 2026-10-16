@@ -1,6 +1,25 @@
 #include "belt.h"
 
+#include <cassert>
+
 #include <leis/math.h>
+
+void BeltLineInit(belt_line &Line, s32 Tiles)
+{
+    for(lane &Lane : Line.Lanes)
+    {
+        Lane = {};
+        Lane.Length = Tiles * LANE_STRAIGHT;
+    }
+}
+
+void BeltLineUpdate(belt_line &Line, s32 Speed)
+{
+    for(lane &Lane : Line.Lanes)
+    {
+        LaneUpdate(Lane, Speed);
+    }
+}
 
 bool LaneInsert(lane &Lane, u16 Item)
 {
@@ -26,4 +45,15 @@ void LaneUpdate(lane &Lane, s32 Speed)
             return;
         }
     }
+}
+
+bool LaneFrontReady(const lane &Lane) { return !Lane.Gaps.empty() && Lane.Gaps[0] == 0; }
+
+u16 LanePopFront(lane &Lane)
+{
+    assert(LaneFrontReady(Lane));
+    u16 Item = Lane.Items[0];
+    Lane.Gaps.erase(Lane.Gaps.begin());
+    Lane.Items.erase(Lane.Items.begin());
+    return Item;
 }
