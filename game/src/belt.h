@@ -6,6 +6,8 @@
 #include "shared.h"
 
 constexpr s32 LANE_STRAIGHT = 256;
+constexpr s32 LANE_CURVE_INNER = 101;
+constexpr s32 LANE_CURVE_OUTER = 302;
 constexpr s32 ITEM_SPACING = 64;
 
 enum lane_side : u8
@@ -23,15 +25,21 @@ struct lane
     std::vector<u16> Items;
 };
 
+struct belt_piece
+{
+    int2 Tile;
+    dir In;
+    dir Out;
+};
+
 struct belt_line
 {
-    int2 Start = {0, 0};
-    int2 Direction = {1, 0};
-    s32 Tiles = 0;
+    std::vector<belt_piece> Pieces;
     lane Lanes[LANE_SIDE_COUNT];
 };
 
-void InitBeltLine(int2 Start, int2 Direction, s32 Tiles, belt_line *Belt);
+s32 GetPieceLaneLength(const belt_piece &Piece, s32 Side);
+void InitBeltLine(std::vector<belt_piece> Pieces, belt_line *Belt);
 void UpdateBeltLine(belt_line &Belt, s32 Speed);
 
 bool InsertLaneItem(lane &Lane, u16 Item);

@@ -4,12 +4,24 @@
 
 #include <leis/math.h>
 
-void InitBeltLine(int2 Start, int2 Direction, s32 Tiles, belt_line *Belt)
+s32 GetPieceLaneLength(const belt_piece &Piece, s32 Side)
 {
-    Belt->Start = Start;
-    Belt->Direction = Direction;
-    Belt->Tiles = Tiles;
-    for(lane &Lane : Belt->Lanes) Lane = {.Length = Tiles * LANE_STRAIGHT};
+    if(Piece.In == Piece.Out) return LANE_STRAIGHT;
+    const bool TurnsRight = RotateDirection(Piece.In) == Piece.Out;
+    const bool Inner = TurnsRight == (Side == LANE_SIDE_RIGHT);
+    return Inner ? LANE_CURVE_INNER : LANE_CURVE_OUTER;
+}
+
+void InitBeltLine(std::vector<belt_piece> Pieces, belt_line *Belt)
+{
+    Belt->Pieces = std::move(Pieces);
+    for(s32 Side = 0; Side < LANE_SIDE_COUNT; ++Side)
+    {
+        lane &Lane = Belt->Lanes[Side];
+        Lane = {};
+        Lane.Length = 0;
+        for(const belt_piece &Piece : Belt->Pieces) Lane.Length += GetPieceLaneLength(Piece, Side);
+    }
 }
 
 void UpdateBeltLine(belt_line &Belt, s32 Speed)

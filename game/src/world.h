@@ -10,15 +10,6 @@ constexpr s32 CHUNK_MASK = CHUNK_SIZE - 1;
 
 constexpr u8 TILE_OWNED = 1 << 0;
 
-enum class dir : u8
-{
-    NONE,
-    RIGHT,
-    DOWN,
-    LEFT,
-    UP,
-};
-
 struct tile
 {
     u32 Building;
@@ -73,26 +64,3 @@ inline float2 GetTileCenter(int2 Tile) { return {float2(Tile) * TILE_SIZE + TILE
 inline float2 ScreenToWorld(float2 CameraPosition, f32 Zoom, float2 ScreenSize, float2 Screen) { return (Screen - ScreenSize * 0.5f) / Zoom + CameraPosition; }
 
 inline int2 WorldToTile(float2 World) { return int2(glm::floor(World / TILE_SIZE)); }
-
-inline int2 GetDirectionStep(dir Direction)
-{
-    switch(Direction)
-    {
-        case dir::RIGHT: return {1, 0};
-        case dir::DOWN: return {0, 1};
-        case dir::LEFT: return {-1, 0};
-        case dir::UP: return {0, -1};
-        default: return {0, 0};
-    }
-}
-
-inline dir GetStepDirection(int2 Step)
-{
-    if(Step.x > 0) return dir::RIGHT;
-    if(Step.x < 0) return dir::LEFT;
-    if(Step.y > 0) return dir::DOWN;
-    if(Step.y < 0) return dir::UP;
-    return dir::NONE;
-}
-
-inline dir RotateDirection(dir Direction) { return (dir)((u8)Direction % 4 + 1); }
