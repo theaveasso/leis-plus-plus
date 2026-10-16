@@ -4,14 +4,8 @@
 
 #include <leis/math.h>
 
-constexpr float4 BELT_COLOR = float4(0.25f, 0.27f, 0.3f, 1.0f);
 constexpr float4 BELT_ARROW_COLOR = float4(0.8f, 0.8f, 0.85f, 1.0f);
 constexpr float4 GHOST_COLOR = float4(1.0f, 1.0f, 1.0f, 0.35f);
-constexpr float4 ITEM_COLORS[ITEM_COUNT] = {
-    float4(1.0f, 0.0f, 1.0f, 1.0f),
-    float4(0.95f, 0.75f, 0.2f, 1.0f),
-    float4(0.3f, 0.6f, 0.95f, 1.0f),
-};
 constexpr float2 ITEM_DIM = TILE_DIM * 0.22f;
 constexpr float4 LINE_COLORS[] = {
     float4(0.9f, 0.3f, 0.3f, 0.4f),
@@ -46,7 +40,7 @@ static void DrawBeltTile(leis2d::renderer *Renderer, int2 Tile, dir Direction, f
     leis2d::DrawRect(Renderer, Center + Step * (TILE_SIZE * 0.3f), TILE_DIM * 0.2f, BELT_ARROW_COLOR);
 }
 
-void DrawPlacedBelts(leis2d::renderer *Renderer, const world &World)
+void DrawPlacedBelts(leis2d::renderer *Renderer, const world &World, float4 BeltColor)
 {
     for(const auto &[Key, Chunk] : World.Chunks)
     {
@@ -56,7 +50,7 @@ void DrawPlacedBelts(leis2d::renderer *Renderer, const world &World)
             if(T.BeltDir == dir::NONE) continue;
 
             const int2 Tile = GetChunkTile(Chunk.Position, GetIndexLocal(I));
-            DrawBeltTile(Renderer, Tile, T.BeltDir, BELT_COLOR);
+            DrawBeltTile(Renderer, Tile, T.BeltDir, BeltColor);
         }
     }
 }
@@ -99,7 +93,7 @@ static float2 GetLinePoint(const belt_line &Line, s32 Side, s32 Along)
     return GetPiecePoint(Piece, Side, (f32)Along / (f32)GetPieceLaneLength(Piece, Side));
 }
 
-void DrawBeltItems(leis2d::renderer *Renderer, const std::vector<belt_line> &Lines)
+void DrawBeltItems(leis2d::renderer *Renderer, const std::vector<belt_line> &Lines, const std::vector<float4> &ItemColors)
 {
     for(const belt_line &Line : Lines)
     {
@@ -111,7 +105,7 @@ void DrawBeltItems(leis2d::renderer *Renderer, const std::vector<belt_line> &Lin
             {
                 U += Lane.Gaps[I];
                 const s32 Along = Max(Lane.Length - U - ITEM_SPACING / 2, 0);
-                leis2d::DrawRect(Renderer, GetLinePoint(Line, Side, Along), ITEM_DIM, ITEM_COLORS[Lane.Items[I]]);
+                leis2d::DrawRect(Renderer, GetLinePoint(Line, Side, Along), ITEM_DIM, ItemColors[Lane.Items[I]]);
             }
         }
     }

@@ -40,6 +40,7 @@ struct app
 
     assets Assets;
     const sprite_asset *Ground = nullptr;
+    const building_proto *Belt = nullptr;
 };
 
 bool static InitApp(app *App);
@@ -71,6 +72,9 @@ int main()
     world World = {};
     MakeStartIsland(World);
     factory Factory;
+    Factory.BeltSpeed = App.Belt->Speed;
+    Factory.SourceItems[LANE_SIDE_LEFT] = FindItem(App.Assets, "a");
+    Factory.SourceItems[LANE_SIDE_RIGHT] = FindItem(App.Assets, "b");
 
     f64 LastTime = leis::GetTime();
     while(!leis::WindowShouldClose(App.Window))
@@ -100,9 +104,9 @@ int main()
         }
         if(UpdateBuild(World, App.Input, Hover, &App.BuildState)) RebuildBeltLines(World, &Factory.Lines);
         DrawWorld(App.Renderer, World, *App.Ground);
-        DrawPlacedBelts(App.Renderer, World);
+        DrawPlacedBelts(App.Renderer, World, App.Belt->Color);
         DrawBeltLines(App.Renderer, Factory.Lines);
-        DrawBeltItems(App.Renderer, Factory.Lines);
+        DrawBeltItems(App.Renderer, Factory.Lines, App.Assets.ItemColors);
         DrawBuildGhost(App.Renderer, App.BuildState, Hover);
         leis2d::EndFrame(App.Renderer);
     }
@@ -132,8 +136,9 @@ bool static InitApp(app *App)
     };
     if(App->Renderer = leis2d::CreateRenderer(&RendererDesc); !App->Renderer) return false;
 
-    if(!LoadAssets(App->Renderer, ASSET_DIR, "data.lua", &App->Assets)) return false;
+    if(!LoadAssets(App->Renderer, ASSET_DIR, &App->Assets)) return false;
     if(App->Ground = FindSprite(App->Assets, "ground"); !App->Ground) return false;
+    if(App->Belt = FindBuilding(App->Assets, "belt"); !App->Belt || App->Belt->Kind != building_kind::BELT) return false;
 
     return true;
 }

@@ -9,8 +9,8 @@
 #include "world.h"
 
 void DrawWorld(leis2d::renderer *Renderer, const world &World, const sprite_asset &Ground);
-void DrawPlacedBelts(leis2d::renderer *Renderer, const world &World);
+void DrawPlacedBelts(leis2d::renderer *Renderer, const world &World, float4 BeltColor);
 void DrawBeltLines(leis2d::renderer *Renderer, const std::vector<belt_line> &Lines);
-void DrawBeltItems(leis2d::renderer *Renderer, const std::vector<belt_line> &Lines);
+void DrawBeltItems(leis2d::renderer *Renderer, const std::vector<belt_line> &Lines, const std::vector<float4> &ItemColors);
 
 void DrawBuildGhost(leis2d::renderer *Renderer, const build_state &State, int2 Hover);

@@ -211,11 +211,13 @@ static void TickFactory(factory *Factory)
                     break;
             }
         }
-        UpdateBeltLine(Line, BELT_SPEED);
+        UpdateBeltLine(Line, Factory->BeltSpeed);
         if(Factory->Tick % SOURCE_INTERVAL == 0)
         {
-            InsertLaneItem(Line.Lanes[LANE_SIDE_LEFT], ITEM_A);
-            InsertLaneItem(Line.Lanes[LANE_SIDE_RIGHT], ITEM_B);
+            for(s32 Side = 0; Side < LANE_SIDE_COUNT; ++Side)
+            {
+                if(Factory->SourceItems[Side]) InsertLaneItem(Line.Lanes[Side], Factory->SourceItems[Side]);
+            }
         }
     }
     ++Factory->Tick;
