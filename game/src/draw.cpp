@@ -1,5 +1,7 @@
 #include "draw.h"
 
+#include "building.h"
+
 #include <cmath>
 
 #include <leis/math.h>
@@ -9,6 +11,7 @@ constexpr float4 CHECKER_DARK = float4(0.85f, 0.85f, 0.85f, 1.0f);
 constexpr float4 BELT_ARROW_COLOR = float4(0.8f, 0.8f, 0.85f, 1.0f);
 constexpr f32 QUARTER_TURN = 1.5707963f;
 constexpr float4 GHOST_COLOR = float4(1.0f, 1.0f, 1.0f, 0.35f);
+constexpr float4 BLOCKED_COLOR = float4(1.0f, 0.2f, 0.2f, 0.45f);
 constexpr float2 ITEM_DIM = TILE_DIM * 0.22f;
 constexpr float4 LINE_COLORS[] = {
     float4(0.9f, 0.3f, 0.3f, 0.4f),
@@ -114,8 +117,36 @@ void DrawBeltItems(leis2d::renderer *Renderer, const std::vector<belt_line> &Lin
     }
 }
 
-void DrawBuildGhost(leis2d::renderer *Renderer, const build_state &State, int2 Hover)
+static bool HasDirection(building_kind Kind) { return Kind == building_kind::SPAWNER; }
+
+static void DrawBuildingRect(leis2d::renderer *Renderer, int2 Origin, int2 Size, dir Direction, bool ShowDirection, float4 Tint)
 {
+    const float2 Center = (float2(Origin) + float2(Size) * 0.5f) * TILE_SIZE;
+    const float2 Step = float2(GetDirectionStep(Direction));
+    leis2d::DrawRect(Renderer, Center, float2(Size) * TILE_SIZE - TILE_SIZE * 0.1f, Tint);
+    if(ShowDirection) leis2d::DrawRect(Renderer, Center + Step * (float2(Size) * TILE_SIZE * 0.5f - TILE_SIZE * 0.2f), TILE_DIM * 0.2f, BELT_ARROW_COLOR);
+}
+
+void DrawBuildings(leis2d::renderer *Renderer, const world &World, const assets &Assets)
+{
+    for(const building &Building : World.Buildings)
+    {
+        if(!Building.Alive) continue;
+        const building_proto &Proto = Assets.Buildings[Building.Proto];
+        DrawBuildingRect(Renderer, Building.Origin, Building.Size, Building.Direction, HasDirection(Proto.Kind), Proto.Color);
+    }
+}
+
+void DrawBuildGhost(leis2d::renderer *Renderer, const world &World, const assets &Assets, const build_state &State, int2 Hover)
+{
+    const building_proto &Proto = Assets.Buildings[State.Selected];
+    if(Proto.Kind != building_kind::BELT)
+    {
+        const int2 Size = GetBuildingSize(Proto, State.Direction);
+        const float4 Tint = CanPlaceBuilding(World, Hover, Size) ? GHOST_COLOR : BLOCKED_COLOR;
+        DrawBuildingRect(Renderer, Hover, Size, State.Direction, HasDirection(Proto.Kind), Tint);
+        return;
+    }
     if(!State.Dragging)
     {
         DrawBeltTile(Renderer, Hover, State.Direction, GHOST_COLOR);

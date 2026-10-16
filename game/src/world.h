@@ -2,6 +2,7 @@
 
 #include <unordered_map>
 #include <utility>
+#include <vector>
 
 #include "shared.h"
 
@@ -26,9 +27,19 @@ struct chunk
     tile Tiles[CHUNK_SIZE * CHUNK_SIZE] = {};
 };
 
+struct building
+{
+    u16 Proto;
+    int2 Origin;
+    int2 Size;
+    dir Direction;
+    bool Alive;
+};
+
 struct world
 {
     std::unordered_map<u64, chunk> Chunks;
+    std::vector<building> Buildings;
 };
 
 static_assert(sizeof(tile) == 8);

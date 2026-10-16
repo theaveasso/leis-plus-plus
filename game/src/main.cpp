@@ -72,8 +72,6 @@ int main()
     MakeStartIsland(World);
     factory Factory;
     Factory.BeltSpeed = App.Belt->Speed;
-    Factory.SourceItems[LANE_SIDE_LEFT] = FindItem(App.Assets, "a");
-    Factory.SourceItems[LANE_SIDE_RIGHT] = FindItem(App.Assets, "b");
 
     f64 LastTime = leis::GetTime();
     while(!leis::WindowShouldClose(App.Window))
@@ -101,12 +99,13 @@ int main()
             leis::WaitEvents(App.Window, &App.Input);
             continue;
         }
-        if(UpdateBuild(World, App.Input, Hover, &App.BuildState)) RebuildBeltLines(World, &Factory.Lines);
+        if(UpdateBuild(World, App.Assets, App.Input, Hover, &App.BuildState)) RebuildFactory(World, App.Assets, &Factory);
         DrawWorld(App.Renderer, World, *App.Ground);
         DrawPlacedBelts(App.Renderer, World, App.Belt->Color);
+        DrawBuildings(App.Renderer, World, App.Assets);
         DrawBeltLines(App.Renderer, Factory.Lines);
         DrawBeltItems(App.Renderer, Factory.Lines, App.Assets.ItemColors);
-        DrawBuildGhost(App.Renderer, App.BuildState, Hover);
+        DrawBuildGhost(App.Renderer, World, App.Assets, App.BuildState, Hover);
         leis2d::EndFrame(App.Renderer);
     }
 

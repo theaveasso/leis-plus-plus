@@ -1,5 +1,7 @@
 #include "build.h"
 
+#include "building.h"
+
 static int2 GetBeltDragStep(int2 Delta, dir Current)
 {
     if(Delta.x != 0 && Delta.y != 0)
@@ -30,7 +32,7 @@ static void ExtendPath(std::vector<int2> &Path, int2 Target, dir Fallback)
 static void PlaceBelt(world &World, int2 Tile, dir Direction)
 {
     tile *T = FindTile(World, Tile);
-    if(T && (T->Flags & TILE_OWNED)) T->BeltDir = Direction;
+    if(T && (T->Flags & TILE_OWNED) && T->Building == 0) T->BeltDir = Direction;
 }
 
 static void CancelBuild(build_state *State)
@@ -47,12 +49,47 @@ dir GetPathDirection(const build_state &State, size_t I)
     return State.Direction;
 }
 
-bool UpdateBuild(world &World, const leis::input &Input, int2 Hover, build_state *State)
+static void SelectByNumberKey(const assets &Assets, const leis::input &Input, build_state *State)
+{
+    for(u16 I = 0; I < 9 && I < Assets.Buildings.size(); ++I)
+    {
+        if(leis::WasPressed(Input.Keys[leis::key::KEY_1 + I]))
+        {
+            State->Selected = I;
+            CancelBuild(State);
+        }
+    }
+}
+
+static bool RemoveAt(world &World, int2 Tile)
+{
+    if(RemoveBuildingAt(World, Tile)) return true;
+    tile *T = FindTile(World, Tile);
+    if(!T || T->BeltDir == dir::NONE) return false;
+    T->BeltDir = dir::NONE;
+    return true;
+}
+
+bool UpdateBuild(world &World, const assets &Assets, const leis::input &Input, int2 Hover, build_state *State)
 {
     const leis::button LeftButton = Input.Mouse[leis::mouse_button::MOUSE_BUTTON_LEFT];
     const leis::button RightButton = Input.Mouse[leis::mouse_button::MOUSE_BUTTON_RIGHT];
 
     if(leis::WasPressed(Input.Keys[leis::key::KEY_R])) State->Direction = RotateDirection(State->Direction);
+    SelectByNumberKey(Assets, Input, State);
+
+    const building_proto &Proto = Assets.Buildings[State->Selected];
+    if(Proto.Kind != building_kind::BELT)
+    {
+        if(leis::WasPressed(LeftButton))
+        {
+            const int2 Size = GetBuildingSize(Proto, State->Direction);
+            if(!CanPlaceBuilding(World, Hover, Size)) return false;
+            PlaceBuilding(World, State->Selected, Hover, Size, State->Direction);
+            return true;
+        }
+        return leis::IsDown(RightButton) && RemoveAt(World, Hover);
+    }
 
     if(!State->Dragging && leis::WasPressed(LeftButton))
     {
@@ -76,14 +113,5 @@ bool UpdateBuild(world &World, const leis::input &Input, int2 Hover, build_state
         return true;
     }
 
-    if(!State->Dragging && leis::IsDown(RightButton))
-    {
-        tile *T = FindTile(World, Hover);
-        if(T && T->BeltDir != dir::NONE)
-        {
-            T->BeltDir = dir::NONE;
-            return true;
-        }
-    }
-    return false;
+    return !State->Dragging && leis::IsDown(RightButton) && RemoveAt(World, Hover);
 }

@@ -13,4 +13,6 @@ void DrawPlacedBelts(leis2d::renderer *Renderer, const world &World, float4 Belt
 void DrawBeltLines(leis2d::renderer *Renderer, const std::vector<belt_line> &Lines);
 void DrawBeltItems(leis2d::renderer *Renderer, const std::vector<belt_line> &Lines, const std::vector<float4> &ItemColors);
 
-void DrawBuildGhost(leis2d::renderer *Renderer, const build_state &State, int2 Hover);
+void DrawBuildings(leis2d::renderer *Renderer, const world &World, const assets &Assets);
+
+void DrawBuildGhost(leis2d::renderer *Renderer, const world &World, const assets &Assets, const build_state &State, int2 Hover);
