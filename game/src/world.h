@@ -1,5 +1,6 @@
 #pragma once
 
+#include <cmath>
 #include <glm/glm.hpp>
 #include <unordered_map>
 
@@ -65,3 +66,7 @@ inline tile &GetOrCreateTile(world &World, int2 Tile)
 }
 
 inline float2 TileCenter(int2 Tile) { return {float2(Tile) * TILE_SIZE + TILE_DIM * 0.5f}; }
+
+inline float2 ScreenToWorld(float2 CameraPosition, f32 Zoom, float2 ScreenSize, float2 Screen) { return (Screen - ScreenSize * 0.5f) / Zoom + CameraPosition; }
+
+inline int2 WorldToTile(float2 World) { return int2(glm::floor(World / TILE_SIZE)); }
