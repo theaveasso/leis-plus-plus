@@ -22,6 +22,8 @@ constexpr f32 CAMERA_ZOOM_MAX = 4.0f;
 
 constexpr s32 BELTH_SPEED = 8;
 
+constexpr s32 START_ISLAND_HALF = 32;
+
 struct camera_controller
 {
     bool Active = false;
@@ -49,9 +51,9 @@ void UpdateCamera(leis2d::camera &Camera, camera_controller &CameraController, c
 
 void MakeStartIsland(world &World)
 {
-    for(s32 Y = -6; Y < 6; ++Y)
+    for(s32 Y = -START_ISLAND_HALF; Y < START_ISLAND_HALF; ++Y)
     {
-        for(s32 X = -6; X < 6; ++X)
+        for(s32 X = -START_ISLAND_HALF; X < START_ISLAND_HALF; ++X)
         {
             tile &Tile = GetOrCreateTile(World, {X, Y});
             Tile.Flags |= TILE_OWNED;
