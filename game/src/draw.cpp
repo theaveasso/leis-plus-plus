@@ -4,10 +4,7 @@ constexpr float4 BELT_COLOR = float4(0.25f, 0.27f, 0.3f, 1.0f);
 constexpr float4 BELT_ARROW_COLOR = float4(0.8f, 0.8f, 0.85f, 1.0f);
 constexpr float4 GHOST_COLOR = float4(1.0f, 1.0f, 1.0f, 0.35f);
 
-constexpr f32 GRID_CELL = 128.0f;
-constexpr leis2d::rect GRID_SRC_LINES_2X2 = {{0.0f, 0.0f}, {GRID_CELL, GRID_CELL}};
-
-void DrawWorld(leis2d::renderer *Renderer, const world &World, leis2d::texture_handle GridTex)
+void DrawWorld(leis2d::renderer *Renderer, const world &World, const sprite_asset &Ground)
 {
     for(const auto &[Key, Chunk] : World.Chunks)
     {
@@ -18,7 +15,7 @@ void DrawWorld(leis2d::renderer *Renderer, const world &World, leis2d::texture_h
 
             const int2 Tile = GetChunkTile(Chunk.Position, GetIndexLocal(I));
             const float4 Shade = ((Tile.x + Tile.y) & 1) ? float4(0.85f, 0.85f, 0.85f, 1.0f) : float4(1.0f, 1.0f, 1.0f, 1.0f);
-            leis2d::DrawSprite(Renderer, GetTileCenter(Tile), TILE_DIM, GRID_SRC_LINES_2X2, GridTex, Shade);
+            leis2d::DrawSprite(Renderer, GetTileCenter(Tile), TILE_DIM, Ground.Source, Ground.Texture, Shade);
         }
     }
 }

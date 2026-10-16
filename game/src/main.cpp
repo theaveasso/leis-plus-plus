@@ -4,6 +4,7 @@
 #include <leis/math.h>
 #include <leis/platform/window.h>
 
+#include "assets.h"
 #include "belt.h"
 #include "build.h"
 #include "draw.h"
@@ -41,7 +42,8 @@ struct app
 
     build_state BuildState;
 
-    leis2d::texture_handle GridTex = {leis2d::INVALID_INDEX};
+    assets Assets;
+    const sprite_asset *Ground = nullptr;
 };
 
 bool static InitApp(app *App);
@@ -121,7 +123,7 @@ int main()
             continue;
         }
         UpdateBuild(World, App.Input, Hover, &App.BuildState);
-        DrawWorld(App.Renderer, World, App.GridTex);
+        DrawWorld(App.Renderer, World, *App.Ground);
         DrawPlacedBelts(App.Renderer, World);
         DrawBuildGhost(App.Renderer, App.BuildState, Hover);
         leis2d::EndFrame(App.Renderer);
@@ -152,8 +154,8 @@ bool static InitApp(app *App)
     };
     if(App->Renderer = leis2d::CreateRenderer(&RendererDesc); !App->Renderer) return false;
 
-    App->GridTex = leis2d::LoadTexture(App->Renderer, ASSET_DIR "grid.png");
-    assert(leis2d::IsValid(App->GridTex));
+    if(!LoadAssets(App->Renderer, ASSET_DIR, "data.lua", &App->Assets)) return false;
+    if(App->Ground = FindSprite(App->Assets, "ground"); !App->Ground) return false;
 
     return true;
 }
