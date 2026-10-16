@@ -37,6 +37,7 @@ struct app
     leis::input Input;
 
     build_state BuildState;
+    bool ShowLines = false;
 
     assets Assets;
     const sprite_asset *Ground = nullptr;
@@ -103,7 +104,8 @@ int main()
         DrawWorld(App.Renderer, World, *App.Ground);
         DrawPlacedBelts(App.Renderer, World, App.Belt->Color);
         DrawBuildings(App.Renderer, World, App.Assets);
-        DrawBeltLines(App.Renderer, Factory.Lines);
+        if(leis::WasPressed(App.Input.Keys[leis::key::KEY_F1])) App.ShowLines = !App.ShowLines;
+        if(App.ShowLines) DrawBeltLines(App.Renderer, Factory.Lines);
         DrawBeltItems(App.Renderer, Factory.Lines, App.Assets.ItemColors);
         DrawBuildGhost(App.Renderer, World, App.Assets, App.BuildState, Hover);
         leis2d::EndFrame(App.Renderer);
