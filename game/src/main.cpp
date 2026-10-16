@@ -5,7 +5,6 @@
 #include <leis/platform/window.h>
 
 #include "assets.h"
-#include "belt.h"
 #include "build.h"
 #include "draw.h"
 #include "world.h"
@@ -14,14 +13,10 @@ constexpr u32 FRAMES_IN_FLIGHT = 2;
 constexpr int WINDOW_WIDTH = 640;
 constexpr int WINDOW_HEIGHT = 480;
 
-constexpr f64 SIM_TICK = 1.0 / 60.0;
-
 constexpr f32 CAMERA_PAN_SPEED = 600.0f;
 constexpr f32 CAMERA_ZOOM_STEP = 1.1f;
 constexpr f32 CAMERA_ZOOM_MIN = 0.25f;
 constexpr f32 CAMERA_ZOOM_MAX = 4.0f;
-
-constexpr s32 BELTH_SPEED = 8;
 
 constexpr s32 START_ISLAND_HALF = 32;
 
@@ -63,17 +58,6 @@ void MakeStartIsland(world &World)
     }
 }
 
-void Tick(belt_line &Belt, u32 *Delivered)
-{
-    for(lane &Lane : Belt.Lanes)
-    {
-        if(IsLaneFrontReady(Lane)) ++Delivered[PopLaneFront(Lane)];
-    }
-    UpdateBeltLine(Belt, BELTH_SPEED);
-    InsertLaneItem(Belt.Lanes[LANE_SIDE_LEFT], item_type::ITEM_TYPE_A);
-    InsertLaneItem(Belt.Lanes[LANE_SIDE_RIGHT], item_type::ITEM_TYPE_B);
-}
-
 int main()
 {
     app App = {};
@@ -86,12 +70,7 @@ int main()
     world World = {};
     MakeStartIsland(World);
 
-    belt_line Belt;
-    InitBeltLine({-5, 0}, {1, 0}, 10, &Belt);
-    u32 Delivered[item_type::ITEM_TYPE_COUNT] = {};
-
     f64 LastTime = leis::GetTime();
-    f64 Accumulator = 0.0;
     while(!leis::WindowShouldClose(App.Window))
     {
         f64 Now = leis::GetTime();
@@ -99,12 +78,6 @@ int main()
         LastTime = Now;
 
         if(Dt > 0.1) Dt = 0.1;
-        Accumulator += Dt;
-        while(Accumulator >= SIM_TICK)
-        {
-            Tick(Belt, &Delivered[0]);
-            Accumulator -= SIM_TICK;
-        }
 
         leis::PumpEvents(App.Window, &App.Input);
 

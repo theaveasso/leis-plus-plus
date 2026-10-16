@@ -8,7 +8,7 @@
 constexpr s32 LANE_STRAIGHT = 256;
 constexpr s32 ITEM_SPACING = 64;
 
-enum land_side : u8
+enum lane_side : u8
 {
     LANE_SIDE_LEFT,
     LANE_SIDE_RIGHT,
