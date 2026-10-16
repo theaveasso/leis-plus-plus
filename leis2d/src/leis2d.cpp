@@ -1,6 +1,7 @@
 #include "leis/leis2d.h"
 #include "leis/leis.h"
 #include "leis/leis2d_shared.h"
+#include "leis/math.h"
 #include "leis/platform/file.h"
 
 #include <cassert>
@@ -51,6 +52,39 @@ struct transform_tree
 
 namespace
 {
+u32 GetMipCount(u32 Width, u32 Height)
+{
+    u32 Count = 1;
+    while((Width | Height) >> Count) ++Count;
+    return Count;
+}
+
+u64 GetMipByteCount(u32 Width, u32 Height, u32 Level)
+{
+    return (u64)Max(Width >> Level, 1u) * Max(Height >> Level, 1u) * 4;
+}
+
+void DownsampleMip(const u8 *Src, u32 SrcWidth, u32 SrcHeight, u8 *Dst)
+{
+    const u32 DstWidth = Max(SrcWidth / 2, 1u);
+    const u32 DstHeight = Max(SrcHeight / 2, 1u);
+    for(u32 Y = 0; Y < DstHeight; ++Y)
+    {
+        const u32 Y0 = Min(Y * 2, SrcHeight - 1);
+        const u32 Y1 = Min(Y * 2 + 1, SrcHeight - 1);
+        for(u32 X = 0; X < DstWidth; ++X)
+        {
+            const u32 X0 = Min(X * 2, SrcWidth - 1);
+            const u32 X1 = Min(X * 2 + 1, SrcWidth - 1);
+            for(u32 C = 0; C < 4; ++C)
+            {
+                const u32 Sum = Src[(Y0 * SrcWidth + X0) * 4 + C] + Src[(Y0 * SrcWidth + X1) * 4 + C] + Src[(Y1 * SrcWidth + X0) * 4 + C] + Src[(Y1 * SrcWidth + X1) * 4 + C];
+                Dst[(Y * DstWidth + X) * 4 + C] = (u8)((Sum + 2) / 4);
+            }
+        }
+    }
+}
+
 texture_handle UploadTexture(renderer *Renderer, u32 Width, u32 Height, const void *Pixels)
 {
     if(Renderer->Textures.size() >= MAX_TEXTURES)
@@ -58,10 +92,23 @@ texture_handle UploadTexture(renderer *Renderer, u32 Width, u32 Height, const vo
         fprintf(stderr, "leis2d: exceed texture max size (%u)\n", MAX_TEXTURES);
         return {};
     }
-    const u64 Size = u64(Width) * Height * 4;
+    const u32 MipLevels = GetMipCount(Width, Height);
+    u64 Size = 0;
+    for(u32 Level = 0; Level < MipLevels; ++Level) Size += GetMipByteCount(Width, Height, Level);
+
+    std::vector<u8> Mips(Size);
+    memcpy(Mips.data(), Pixels, GetMipByteCount(Width, Height, 0));
+    u64 Offset = 0;
+    for(u32 Level = 1; Level < MipLevels; ++Level)
+    {
+        const u64 Next = Offset + GetMipByteCount(Width, Height, Level - 1);
+        DownsampleMip(Mips.data() + Offset, Max(Width >> (Level - 1), 1u), Max(Height >> (Level - 1), 1u), Mips.data() + Next);
+        Offset = Next;
+    }
+
     leis::gpu_heap Staging = leis::CreateGpuHeap(Renderer->Device, Size);
     if(!Staging.Owner) return {};
-    memcpy(Staging.Range.Cpu, Pixels, Size);
+    memcpy(Staging.Range.Cpu, Mips.data(), Size);
 
     leis::ResetCommandPool(Renderer->UploadPool);
     leis::command_buffer *Command = leis::BeginCommands(Renderer->UploadPool);
@@ -70,11 +117,17 @@ texture_handle UploadTexture(renderer *Renderer, u32 Width, u32 Height, const vo
         .Height = Height,
         .Format = leis::format::FORMAT_RGBA8_UNORM,
         .Usage = leis::texture_usage::TEXTURE_USAGE_SAMPLED | leis::texture_usage::TEXTURE_USAGE_TRANSFER_DST,
+        .MipLevels = MipLevels,
     };
     leis::texture *Texture = leis::CreateTexture(Command, &TextureDesc);
     if(Texture)
     {
-        leis::CopyMemoryToTexture(Command, &Staging, Staging.Range.Gpu, Texture);
+        Offset = 0;
+        for(u32 Level = 0; Level < MipLevels; ++Level)
+        {
+            leis::CopyMemoryToTexture(Command, &Staging, Staging.Range.Gpu + Offset, Texture, Level);
+            Offset += GetMipByteCount(Width, Height, Level);
+        }
         leis::Barrier(Command);
     }
     leis::EndCommands(Command);

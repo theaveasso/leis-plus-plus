@@ -1,4 +1,5 @@
 #include "leis/leis.h"
+#include "leis/math.h"
 
 #include <cassert>
 #include <cstdio>
@@ -1586,10 +1587,13 @@ void Barrier(command_buffer *Commands)
     Fn.cmdPipelineBarrier2(Commands->Handle, &DependencyInfo);
 }
 
-void CopyMemoryToTexture(command_buffer *Commands, const gpu_heap *Heap, const void *SrcGpu, texture *Dst)
+void CopyMemoryToTexture(command_buffer *Commands, const gpu_heap *Heap, const void *SrcGpu, texture *Dst, u32 MipLevel)
 {
+    assert(MipLevel < Dst->MipLevels);
     const vkb::DispatchTable &Fn = Commands->State->DispatchTable;
-    const u64 ByteCount = (u64)Dst->Width * Dst->Height * BytesPerPixel(Dst->Format);
+    const u32 Width = Max(Dst->Width >> MipLevel, 1u);
+    const u32 Height = Max(Dst->Height >> MipLevel, 1u);
+    const u64 ByteCount = (u64)Width * Height * BytesPerPixel(Dst->Format);
     const u64 Offset = HeapOffset(Heap, SrcGpu, ByteCount);
 
     const VkBufferImageCopy2 Region = {
@@ -1597,8 +1601,8 @@ void CopyMemoryToTexture(command_buffer *Commands, const gpu_heap *Heap, const v
         .bufferOffset = (VkDeviceSize)Offset,
         .bufferRowLength = 0,
         .bufferImageHeight = 0,
-        .imageSubresource = {.aspectMask = AspectOf(Dst->Format), .mipLevel = 0, .layerCount = 1},
-        .imageExtent = {.width = Dst->Width, .height = Dst->Height, .depth = 1},
+        .imageSubresource = {.aspectMask = AspectOf(Dst->Format), .mipLevel = MipLevel, .layerCount = 1},
+        .imageExtent = {.width = Width, .height = Height, .depth = 1},
     };
     const VkCopyBufferToImageInfo2 Info = {
         .sType = VK_STRUCTURE_TYPE_COPY_BUFFER_TO_IMAGE_INFO_2,

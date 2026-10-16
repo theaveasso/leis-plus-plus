@@ -252,7 +252,7 @@ void Dispatch(command_buffer *Commands, const void *Root, u32 RootSize, u32 Grou
 void DispatchIndirect(command_buffer *Commands, const void *Root, u32 RootSize, const gpu_heap *Heap, const void *ArgsGpu);
 void Barrier(command_buffer *Commands);
 
-void CopyMemoryToTexture(command_buffer *Commands, const gpu_heap *Heap, const void *SrcGpu, texture *Dst);
+void CopyMemoryToTexture(command_buffer *Commands, const gpu_heap *Heap, const void *SrcGpu, texture *Dst, u32 MipLevel = 0);
 
 void SetTextureDescriptorHeap(command_buffer *Commands, const texture_descriptor_heap *Heap);
 void SetSamplerDescriptorHeap(command_buffer *Commands, const sampler_descriptor_heap *Heap);
