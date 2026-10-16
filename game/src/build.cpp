@@ -1,0 +1,84 @@
+#include "build.h"
+
+static int2 GetBeltDragStep(int2 Delta, dir Current)
+{
+    if(Delta.x != 0 && Delta.y != 0)
+    {
+        const bool MovingAlongX = (Current == dir::RIGHT || Current == dir::LEFT);
+        return MovingAlongX ? int2(0, glm::sign(Delta.y)) : int2(glm::sign(Delta.x), 0);
+    }
+    return glm::sign(Delta);
+}
+
+static dir GetLastStepDirection(const std::vector<int2> &Path, dir Fallback)
+{
+    if(Path.size() < 2) return Fallback;
+    return GetStepDirection(Path.back() - Path[Path.size() - 2]);
+}
+
+static void ExtendPath(std::vector<int2> &Path, int2 Target, dir Fallback)
+{
+    while(Path.back() != Target)
+    {
+        const int2 Step = GetBeltDragStep(Target - Path.back(), GetLastStepDirection(Path, Fallback));
+        const int2 Next = Path.back() + Step;
+        if(Path.size() >= 2 && Next == Path[Path.size() - 2]) Path.pop_back();
+        else Path.push_back(Next);
+    }
+}
+
+static void PlaceBelt(world &World, int2 Tile, dir Direction)
+{
+    tile *T = FindTile(World, Tile);
+    if(T && (T->Flags & TILE_OWNED)) T->BeltDir = Direction;
+}
+
+static void CancelBuild(build_state *State)
+{
+    State->Dragging = false;
+    State->Path.clear();
+}
+
+dir GetPathDirection(const build_state &State, size_t I)
+{
+    const std::vector<int2> &Path = State.Path;
+    if(I + 1 < Path.size()) return GetStepDirection(Path[I + 1] - Path[I]);
+    if(Path.size() >= 2) return GetStepDirection(Path[I] - Path[I - 1]);
+    return State.Direction;
+}
+
+void UpdateBuild(world &World, const leis::input &Input, int2 Hover, build_state *State)
+{
+    const leis::button LeftButton = Input.Mouse[leis::mouse_button::MOUSE_BUTTON_LEFT];
+    const leis::button RightButton = Input.Mouse[leis::mouse_button::MOUSE_BUTTON_RIGHT];
+
+    if(leis::WasPressed(Input.Keys[leis::key::KEY_R])) State->Direction = RotateDirection(State->Direction);
+
+    if(!State->Dragging && leis::WasPressed(LeftButton))
+    {
+        State->Dragging = true;
+        State->Path.assign(1, Hover);
+    }
+
+    if(State->Dragging && (leis::WasPressed(RightButton) || leis::WasPressed(Input.Keys[leis::key::KEY_ESCAPE])))
+    {
+        CancelBuild(State);
+        return;
+    }
+
+    if(State->Dragging) ExtendPath(State->Path, Hover, State->Direction);
+
+    if(State->Dragging && !leis::IsDown(LeftButton))
+    {
+        for(size_t I = 0; I < State->Path.size(); ++I) PlaceBelt(World, State->Path[I], GetPathDirection(*State, I));
+        State->Direction = GetPathDirection(*State, State->Path.size() - 1);
+        CancelBuild(State);
+        return;
+    }
+
+    if(!State->Dragging && leis::IsDown(RightButton))
+    {
+        tile *T = FindTile(World, Hover);
+        if(T) T->BeltDir = dir::NONE;
+    }
+}
