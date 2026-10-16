@@ -70,7 +70,7 @@ int main()
 
     world World = {};
     MakeStartIsland(World);
-    std::vector<belt_line> Lines;
+    factory Factory;
 
     f64 LastTime = leis::GetTime();
     while(!leis::WindowShouldClose(App.Window))
@@ -80,6 +80,7 @@ int main()
         LastTime = Now;
 
         if(Dt > 0.1) Dt = 0.1;
+        UpdateFactory(&Factory, Dt);
 
         leis::PumpEvents(App.Window, &App.Input);
 
@@ -97,10 +98,11 @@ int main()
             leis::WaitEvents(App.Window, &App.Input);
             continue;
         }
-        if(UpdateBuild(World, App.Input, Hover, &App.BuildState)) RebuildBeltLines(World, &Lines);
+        if(UpdateBuild(World, App.Input, Hover, &App.BuildState)) RebuildBeltLines(World, &Factory.Lines);
         DrawWorld(App.Renderer, World, *App.Ground);
         DrawPlacedBelts(App.Renderer, World);
-        DrawBeltLines(App.Renderer, Lines);
+        DrawBeltLines(App.Renderer, Factory.Lines);
+        DrawBeltItems(App.Renderer, Factory.Lines);
         DrawBuildGhost(App.Renderer, App.BuildState, Hover);
         leis2d::EndFrame(App.Renderer);
     }
