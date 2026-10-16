@@ -6,6 +6,7 @@
 
 #include "assets.h"
 #include "build.h"
+#include "controls.h"
 #include "draw.h"
 #include "factory.h"
 #include "world.h"
@@ -46,7 +47,7 @@ struct app
 
 static bool InitApp(app *App);
 static void DestroyApp(app *App);
-static void UpdateCamera(leis2d::camera &Camera, camera_controller &CameraController, const leis::input &Input, float2 ScreenSize, f32 Dt);
+static void UpdateCamera(leis2d::camera &Camera, camera_controller &CameraController, const controls &Controls, float2 ScreenSize, f32 Dt);
 
 static void MakeStartIsland(world &World)
 {
@@ -85,14 +86,15 @@ int main()
         UpdateFactory(&Factory, Dt);
 
         leis::PumpEvents(App.Window, &App.Input);
+        controls Controls;
+        MapControls(App.Input, &Controls);
 
         int Width, Height;
         leis::GetSwapchainExtent(App.Device, &Width, &Height);
 
-        UpdateCamera(App.Camera, App.CameraController, App.Input, float2(Width, Height), Dt);
+        UpdateCamera(App.Camera, App.CameraController, Controls, float2(Width, Height), Dt);
 
-        float2 Mouse = {App.Input.MouseX, App.Input.MouseY};
-        float2 MouseWorld = ScreenToWorld(App.Camera.Position, App.Camera.Zoom, float2(Width, Height), Mouse);
+        float2 MouseWorld = ScreenToWorld(App.Camera.Position, App.Camera.Zoom, float2(Width, Height), Controls.Cursor);
         int2 Hover = WorldToTile(MouseWorld);
 
         if(!leis2d::BeginFrame(App.Renderer, App.Camera))
@@ -100,11 +102,11 @@ int main()
             leis::WaitEvents(App.Window, &App.Input);
             continue;
         }
-        if(UpdateBuild(World, App.Assets, App.Input, Hover, &App.BuildState)) RebuildFactory(World, App.Assets, &Factory);
+        if(UpdateBuild(World, App.Assets, Controls, Hover, &App.BuildState)) RebuildFactory(World, App.Assets, &Factory);
         DrawWorld(App.Renderer, World, *App.Ground);
         DrawPlacedBelts(App.Renderer, World, App.Belt->Color);
         DrawBuildings(App.Renderer, World, App.Assets);
-        if(leis::WasPressed(App.Input.Keys[leis::key::KEY_F1])) App.ShowLines = !App.ShowLines;
+        if(leis::WasPressed(Controls.ToggleLines)) App.ShowLines = !App.ShowLines;
         if(App.ShowLines) DrawBeltLines(App.Renderer, Factory.Lines);
         DrawBeltItems(App.Renderer, Factory.Lines, App.Assets.ItemColors);
         DrawBuildGhost(App.Renderer, World, App.Assets, App.BuildState, Hover);
@@ -151,29 +153,29 @@ static void DestroyApp(app *App)
     leis::CloseWindow(App->Window);
 }
 
-static void UpdateCamera(leis2d::camera &Camera, camera_controller &CameraController, const leis::input &Input, float2 ScreenSize, f32 Dt)
+static void UpdateCamera(leis2d::camera &Camera, camera_controller &CameraController, const controls &Controls, float2 ScreenSize, f32 Dt)
 {
-    const float2 Mouse = {Input.MouseX, Input.MouseY};
+    const float2 Mouse = Controls.Cursor;
 
     float2 Dir = {0.0f, 0.0f};
-    if(leis::IsDown(Input.Keys[leis::key::KEY_W])) Dir.y -= 1;
-    if(leis::IsDown(Input.Keys[leis::key::KEY_S])) Dir.y += 1;
-    if(leis::IsDown(Input.Keys[leis::key::KEY_A])) Dir.x -= 1;
-    if(leis::IsDown(Input.Keys[leis::key::KEY_D])) Dir.x += 1;
+    if(leis::IsDown(Controls.PanUp)) Dir.y -= 1;
+    if(leis::IsDown(Controls.PanDown)) Dir.y += 1;
+    if(leis::IsDown(Controls.PanLeft)) Dir.x -= 1;
+    if(leis::IsDown(Controls.PanRight)) Dir.x += 1;
     if(glm::dot(Dir, Dir) > 1e-6f) Dir = glm::normalize(Dir);
 
     Camera.Position += Dir * CAMERA_PAN_SPEED * Dt / Camera.Zoom;
 
-    if(Input.WheelY != 0.0f)
+    if(Controls.Zoom != 0.0f)
     {
         float2 Before = ScreenToWorld(Camera.Position, Camera.Zoom, ScreenSize, Mouse);
-        Camera.Zoom *= pow(CAMERA_ZOOM_STEP, Input.WheelY);
+        Camera.Zoom *= pow(CAMERA_ZOOM_STEP, Controls.Zoom);
         Camera.Zoom = Clamp(CAMERA_ZOOM_MIN, CAMERA_ZOOM_MAX, Camera.Zoom);
         float2 After = ScreenToWorld(Camera.Position, Camera.Zoom, ScreenSize, Mouse);
         Camera.Position += Before - After;
     }
 
-    leis::button Middle = Input.Mouse[leis::mouse_button::MOUSE_BUTTON_MIDDLE];
+    const leis::button Middle = Controls.DragCamera;
     if(leis::WasPressed(Middle))
     {
         CameraController.Active = true;

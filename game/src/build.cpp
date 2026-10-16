@@ -49,11 +49,11 @@ dir GetPathDirection(const build_state &State, size_t I)
     return State.Direction;
 }
 
-static void SelectByNumberKey(const assets &Assets, const leis::input &Input, build_state *State)
+static void SelectBuilding(const assets &Assets, const controls &Controls, build_state *State)
 {
-    for(u16 I = 0; I < 9 && I < Assets.Buildings.size(); ++I)
+    for(u16 I = 0; I < SELECT_SLOTS && I < Assets.Buildings.size(); ++I)
     {
-        if(leis::WasPressed(Input.Keys[leis::key::KEY_1 + I]))
+        if(leis::WasPressed(Controls.Select[I]))
         {
             State->Selected = I;
             CancelBuild(State);
@@ -70,34 +70,31 @@ static bool RemoveAt(world &World, int2 Tile)
     return true;
 }
 
-bool UpdateBuild(world &World, const assets &Assets, const leis::input &Input, int2 Hover, build_state *State)
+bool UpdateBuild(world &World, const assets &Assets, const controls &Controls, int2 Hover, build_state *State)
 {
-    const leis::button LeftButton = Input.Mouse[leis::mouse_button::MOUSE_BUTTON_LEFT];
-    const leis::button RightButton = Input.Mouse[leis::mouse_button::MOUSE_BUTTON_RIGHT];
-
-    if(leis::WasPressed(Input.Keys[leis::key::KEY_R])) State->Direction = RotateDirection(State->Direction);
-    SelectByNumberKey(Assets, Input, State);
+    if(leis::WasPressed(Controls.Rotate)) State->Direction = RotateDirection(State->Direction);
+    SelectBuilding(Assets, Controls, State);
 
     const building_proto &Proto = Assets.Buildings[State->Selected];
     if(Proto.Kind != building_kind::BELT)
     {
-        if(leis::WasPressed(LeftButton))
+        if(leis::WasPressed(Controls.Place))
         {
             const int2 Size = GetBuildingSize(Proto, State->Direction);
             if(!CanPlaceBuilding(World, Hover, Size)) return false;
             PlaceBuilding(World, State->Selected, Hover, Size, State->Direction);
             return true;
         }
-        return leis::IsDown(RightButton) && RemoveAt(World, Hover);
+        return leis::IsDown(Controls.Remove) && RemoveAt(World, Hover);
     }
 
-    if(!State->Dragging && leis::WasPressed(LeftButton))
+    if(!State->Dragging && leis::WasPressed(Controls.Place))
     {
         State->Dragging = true;
         State->Path.assign(1, Hover);
     }
 
-    if(State->Dragging && (leis::WasPressed(RightButton) || leis::WasPressed(Input.Keys[leis::key::KEY_ESCAPE])))
+    if(State->Dragging && (leis::WasPressed(Controls.Remove) || leis::WasPressed(Controls.Cancel)))
     {
         CancelBuild(State);
         return false;
@@ -105,7 +102,7 @@ bool UpdateBuild(world &World, const assets &Assets, const leis::input &Input, i
 
     if(State->Dragging) ExtendPath(State->Path, Hover, State->Direction);
 
-    if(State->Dragging && !leis::IsDown(LeftButton))
+    if(State->Dragging && !leis::IsDown(Controls.Place))
     {
         for(size_t I = 0; I < State->Path.size(); ++I) PlaceBelt(World, State->Path[I], GetPathDirection(*State, I));
         State->Direction = GetPathDirection(*State, State->Path.size() - 1);
@@ -113,5 +110,5 @@ bool UpdateBuild(world &World, const assets &Assets, const leis::input &Input, i
         return true;
     }
 
-    return !State->Dragging && leis::IsDown(RightButton) && RemoveAt(World, Hover);
+    return !State->Dragging && leis::IsDown(Controls.Remove) && RemoveAt(World, Hover);
 }
