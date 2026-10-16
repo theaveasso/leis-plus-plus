@@ -12,6 +12,19 @@ s32 GetPieceLaneLength(const belt_piece &Piece, s32 Side)
     return Inner ? LANE_CURVE_INNER : LANE_CURVE_OUTER;
 }
 
+s32 FindPieceAt(const belt_line &Line, s32 Side, s32 *Along)
+{
+    const s32 Last = (s32)Line.Pieces.size() - 1;
+    for(s32 P = 0; P < Last; ++P)
+    {
+        const s32 Length = GetPieceLaneLength(Line.Pieces[P], Side);
+        if(*Along < Length) return P;
+        *Along -= Length;
+    }
+    *Along = Min(*Along, GetPieceLaneLength(Line.Pieces[Last], Side));
+    return Last;
+}
+
 void InitBeltLine(std::vector<belt_piece> Pieces, belt_line *Belt)
 {
     Belt->Pieces = std::move(Pieces);

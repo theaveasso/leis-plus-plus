@@ -95,13 +95,8 @@ static float2 GetPiecePoint(const belt_piece &Piece, s32 Side, f32 T)
 
 static float2 GetLinePoint(const belt_line &Line, s32 Side, s32 Along)
 {
-    for(const belt_piece &Piece : Line.Pieces)
-    {
-        const s32 Length = GetPieceLaneLength(Piece, Side);
-        if(Along < Length) return GetPiecePoint(Piece, Side, (f32)Along / (f32)Length);
-        Along -= Length;
-    }
-    return GetPiecePoint(Line.Pieces.back(), Side, 1.0f);
+    const belt_piece &Piece = Line.Pieces[FindPieceAt(Line, Side, &Along)];
+    return GetPiecePoint(Piece, Side, (f32)Along / (f32)GetPieceLaneLength(Piece, Side));
 }
 
 void DrawBeltItems(leis2d::renderer *Renderer, const std::vector<belt_line> &Lines)

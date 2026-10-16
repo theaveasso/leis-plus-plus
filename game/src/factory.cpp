@@ -3,6 +3,8 @@
 #include <unordered_map>
 #include <unordered_set>
 
+#include <leis/math.h>
+
 constexpr u64 SOURCE_INTERVAL = 30;
 
 static bool FeedsInto(world &World, int2 From, int2 To)
@@ -108,8 +110,57 @@ static void LinkLineOutput(std::vector<belt_line> &Lines, const std::unordered_m
     Line.OutputPos = Pos;
 }
 
+struct saved_item
+{
+    int2 Tile;
+    s32 Side;
+    s32 Along;
+    s32 Length;
+    u16 Item;
+};
+
+static void SaveLaneItems(const belt_line &Line, s32 Side, std::vector<saved_item> *Items)
+{
+    const lane &Lane = Line.Lanes[Side];
+    s32 U = 0;
+    for(size_t I = 0; I < Lane.Gaps.size(); ++I)
+    {
+        U += Lane.Gaps[I];
+        s32 Along = Lane.Length - U;
+        const belt_piece &Piece = Line.Pieces[FindPieceAt(Line, Side, &Along)];
+        Items->push_back({Piece.Tile, Side, Along, GetPieceLaneLength(Piece, Side), Lane.Items[I]});
+    }
+}
+
+static void SaveItems(const std::vector<belt_line> &Lines, std::vector<saved_item> *Items)
+{
+    for(const belt_line &Line : Lines)
+    {
+        for(s32 Side = 0; Side < LANE_SIDE_COUNT; ++Side) SaveLaneItems(Line, Side, Items);
+    }
+}
+
+static void RestoreItems(std::vector<belt_line> &Lines, const std::unordered_map<u64, std::pair<s32, s32>> &PieceAt, const std::vector<saved_item> &Items)
+{
+    for(const saved_item &Saved : Items)
+    {
+        const auto It = PieceAt.find(ChunkKey(Saved.Tile));
+        if(It == PieceAt.end()) continue;
+
+        const auto [L, P] = It->second;
+        belt_line &Line = Lines[L];
+        const s32 Length = GetPieceLaneLength(Line.Pieces[P], Saved.Side);
+        s32 Pos = Length - Saved.Along * Length / Saved.Length;
+        for(size_t Q = P + 1; Q < Line.Pieces.size(); ++Q) Pos += GetPieceLaneLength(Line.Pieces[Q], Saved.Side);
+        lane &Lane = Line.Lanes[Saved.Side];
+        InsertLaneItemAt(Lane, Min(Pos, Lane.Length - ITEM_SPACING), Saved.Item);
+    }
+}
+
 void RebuildBeltLines(world &World, std::vector<belt_line> *Lines)
 {
+    std::vector<saved_item> Saved;
+    SaveItems(*Lines, &Saved);
     Lines->clear();
     std::vector<int2> Belts;
     for(const auto &[Key, Chunk] : World.Chunks)
@@ -137,6 +188,7 @@ void RebuildBeltLines(world &World, std::vector<belt_line> *Lines)
         for(s32 P = 0; P < (s32)(*Lines)[L].Pieces.size(); ++P) PieceAt[ChunkKey((*Lines)[L].Pieces[P].Tile)] = {L, P};
     }
     for(s32 L = 0; L < (s32)Lines->size(); ++L) LinkLineOutput(*Lines, PieceAt, L);
+    RestoreItems(*Lines, PieceAt, Saved);
 }
 
 static void TickFactory(factory *Factory)

@@ -51,6 +51,7 @@ struct belt_line
 };
 
 s32 GetPieceLaneLength(const belt_piece &Piece, s32 Side);
+s32 FindPieceAt(const belt_line &Line, s32 Side, s32 *Along);
 void InitBeltLine(std::vector<belt_piece> Pieces, belt_line *Belt);
 void UpdateBeltLine(belt_line &Belt, s32 Speed);
 
