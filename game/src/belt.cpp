@@ -4,24 +4,20 @@
 
 #include <leis/math.h>
 
-void BeltLineInit(belt_line &Line, s32 Tiles)
+void InitBeltLine(int2 Start, int2 Direction, s32 Tiles, belt_line *Belt)
 {
-    for(lane &Lane : Line.Lanes)
-    {
-        Lane = {};
-        Lane.Length = Tiles * LANE_STRAIGHT;
-    }
+    Belt->Start = Start;
+    Belt->Direction = Direction;
+    Belt->Tiles = Tiles;
+    for(lane &Lane : Belt->Lanes) Lane = {.Length = Tiles * LANE_STRAIGHT};
 }
 
-void BeltLineUpdate(belt_line &Line, s32 Speed)
+void UpdateBeltLine(belt_line &Belt, s32 Speed)
 {
-    for(lane &Lane : Line.Lanes)
-    {
-        LaneUpdate(Lane, Speed);
-    }
+    for(lane &Lane : Belt.Lanes) UpdateLane(Lane, Speed);
 }
 
-bool LaneInsert(lane &Lane, u16 Item)
+bool InsertLaneItem(lane &Lane, u16 Item)
 {
     s32 Free = Lane.Length - ITEM_SPACING - Lane.Used;
     if(!Lane.Gaps.empty() && Free < ITEM_SPACING) return false;
@@ -32,7 +28,7 @@ bool LaneInsert(lane &Lane, u16 Item)
     return true;
 }
 
-void LaneUpdate(lane &Lane, s32 Speed)
+void UpdateLane(lane &Lane, s32 Speed)
 {
     for(size_t I = 0; I < Lane.Gaps.size(); ++I)
     {
@@ -47,11 +43,11 @@ void LaneUpdate(lane &Lane, s32 Speed)
     }
 }
 
-bool LaneFrontReady(const lane &Lane) { return !Lane.Gaps.empty() && Lane.Gaps[0] == 0; }
+bool IsLaneFrontReady(const lane &Lane) { return !Lane.Gaps.empty() && Lane.Gaps[0] == 0; }
 
-u16 LanePopFront(lane &Lane)
+u16 PopLaneFront(lane &Lane)
 {
-    assert(LaneFrontReady(Lane));
+    assert(IsLaneFrontReady(Lane));
     u16 Item = Lane.Items[0];
     Lane.Gaps.erase(Lane.Gaps.begin());
     Lane.Items.erase(Lane.Items.begin());

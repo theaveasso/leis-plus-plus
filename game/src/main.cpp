@@ -4,22 +4,45 @@
 #include <leis/math.h>
 #include <leis/platform/window.h>
 
+#include "belt.h"
 #include "world.h"
 
 constexpr u32 FRAMES_IN_FLIGHT = 2;
 constexpr int WINDOW_WIDTH = 640;
 constexpr int WINDOW_HEIGHT = 480;
 
+constexpr f64 SIM_TICK = 1.0 / 60.0;
+
 constexpr f32 CAMERA_PAN_SPEED = 600.0f;
 constexpr f32 CAMERA_ZOOM_STEP = 1.1f;
 constexpr f32 CAMERA_ZOOM_MIN = 0.25f;
 constexpr f32 CAMERA_ZOOM_MAX = 4.0f;
+
+constexpr s32 BELTH_SPEED = 8;
+constexpr float4 BELT_COLOR = float4(0.25f, 0.27f, 0.3f, 1.0f);
+constexpr float2 ITEM_DIM = float2(TILE_SIZE * 0.22f, TILE_SIZE * 0.22f);
 
 constexpr f32 GRID_CELL = 128.0f;
 constexpr leis2d::rect GRID_SRC_LINES_2X2 = {{0.0f, 0.0f}, {GRID_CELL, GRID_CELL}}; // 2x2 sub-lines
 constexpr leis2d::rect GRID_SRC_LINES_4X4 = {{256.0f, 0.0f}, {GRID_CELL, GRID_CELL}}; // 4x4 sub-lines
 constexpr leis2d::rect GRID_SRC_CHECKER_2X2 = {{0.0f, 256.0f}, {GRID_CELL, GRID_CELL}}; // 2x2 checker
 constexpr leis2d::rect GRID_SRC_CHECKER_4X4 = {{256.0f, 256.0f}, {GRID_CELL, GRID_CELL}}; // 4x4 checker
+
+enum item_type : u8
+{
+    ITEM_TYPE_NONE,
+    ITEM_TYPE_A,
+    ITEM_TYPE_B,
+    ITEM_TYPE_C,
+    ITEM_TYPE_COUNT,
+};
+
+constexpr float4 ITEM_COLORS[item_type::ITEM_TYPE_COUNT] = {
+    float4(1.0f, 1.0f, 1.0f, 1.0f),
+    float4(1.0f, 0.0f, 0.0f, 1.0f),
+    float4(0.0f, 1.0f, 0.0f, 1.0f),
+    float4(0.0f, 0.0f, 1.0f, 1.0f),
+};
 
 struct camera_controller
 {
@@ -67,7 +90,48 @@ void DrawWorld(leis2d::renderer *Renderer, const world &World, leis2d::texture_h
 
             int2 Tile = TileFrom(Chunk.Position, IndexToLocal(I));
             float4 Shade = ((Tile.x + Tile.y) & 1) ? float4(0.85f, 0.85f, 0.85f, 1.0f) : float4(1.0f, 1.0f, 1.0f, 1.0f);
-            leis2d::DrawSprite(Renderer, TileCenter(Tile), TILE_DIM, GRID_SRC_LINES_2X2, GridTex, Shade);
+            leis2d::DrawSprite(Renderer, GetTileCenter(Tile), TILE_DIM, GRID_SRC_LINES_2X2, GridTex, Shade);
+        }
+    }
+}
+
+void Tick(belt_line &Belt, u32 *Delivered)
+{
+    for(lane &Lane : Belt.Lanes)
+    {
+        if(IsLaneFrontReady(Lane)) ++Delivered[PopLaneFront(Lane)];
+    }
+    UpdateBeltLine(Belt, BELTH_SPEED);
+    InsertLaneItem(Belt.Lanes[LANE_SIDE_LEFT], item_type::ITEM_TYPE_A);
+    InsertLaneItem(Belt.Lanes[LANE_SIDE_RIGHT], item_type::ITEM_TYPE_B);
+}
+
+float2 GetBeltPoint(const belt_line &Belt, s32 Side, s32 U)
+{
+    const float2 Dir = float2(Belt.Direction);
+    const float2 Left = float2(Dir.y, -Dir.x);
+    const float2 Entry = GetTileCenter(Belt.Start) - Dir * (TILE_SIZE * 0.5f);
+    const f32 Along = (f32)(Belt.Lanes[Side].Length - U) / LANE_STRAIGHT * TILE_SIZE;
+    const f32 Offset = (Side == LANE_SIDE_LEFT ? 1.0f : -1.0f) * TILE_SIZE * 0.25f;
+    return Entry + Dir * Along + Left * Offset;
+}
+
+void DrawBelt(leis2d::renderer *Renderer, const belt_line &Belt)
+{
+    for(s32 T = 0; T < Belt.Tiles; ++T)
+    {
+        const int2 Tile = Belt.Start + Belt.Direction * T;
+        leis2d::DrawRect(Renderer, GetTileCenter(Tile), TILE_DIM * 0.9f, BELT_COLOR);
+    }
+    for(s32 Side = 0; Side < LANE_SIDE_COUNT; ++Side)
+    {
+        const lane &Lane = Belt.Lanes[Side];
+        s32 U = 0;
+        for(size_t I = 0; I < Lane.Gaps.size(); ++I)
+        {
+            U += Lane.Gaps[I];
+            const float2 P = GetBeltPoint(Belt, Side, U + ITEM_SPACING / 2);
+            leis2d::DrawRect(Renderer, P, ITEM_DIM, ITEM_COLORS[Lane.Items[I]]);
         }
     }
 }
@@ -84,7 +148,12 @@ int main()
     world World = {};
     MakeStartIsland(World);
 
+    belt_line Belt;
+    InitBeltLine({-5, 0}, {1, 0}, 10, &Belt);
+    u32 Delivered[item_type::ITEM_TYPE_COUNT] = {};
+
     f64 LastTime = leis::GetTime();
+    f64 Accumulator = 0.0;
     while(!leis::WindowShouldClose(App.Window))
     {
         f64 Now = leis::GetTime();
@@ -92,6 +161,12 @@ int main()
         LastTime = Now;
 
         if(Dt > 0.1) Dt = 0.1;
+        Accumulator += Dt;
+        while(Accumulator >= SIM_TICK)
+        {
+            Tick(Belt, &Delivered[0]);
+            Accumulator -= SIM_TICK;
+        }
 
         leis::PumpEvents(App.Window, &App.Input);
 
@@ -110,7 +185,8 @@ int main()
             continue;
         }
         DrawWorld(App.Renderer, World, App.GridTex);
-        leis2d::DrawRect(App.Renderer, TileCenter(Hover), TILE_DIM, {1.0f, 0.0f, 0.0f, 1.0f});
+        DrawBelt(App.Renderer, Belt);
+        leis2d::DrawRect(App.Renderer, GetTileCenter(Hover), TILE_DIM, {1.0f, 0.0f, 0.0f, 1.0f});
         leis2d::EndFrame(App.Renderer);
     }
 

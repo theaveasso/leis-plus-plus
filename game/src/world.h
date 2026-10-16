@@ -1,13 +1,9 @@
 #pragma once
 
-#include <cmath>
-#include <glm/glm.hpp>
+#include <leis/leis.h>
 #include <unordered_map>
 
-#include <leis/leis.h>
-
-using int2 = glm::ivec2;
-using float2 = glm::vec2;
+#include "shared.h"
 
 constexpr s32 CHUNK_SHIFT = 5;
 constexpr s32 CHUNK_SIZE = 1 << CHUNK_SHIFT;
@@ -65,7 +61,7 @@ inline tile &GetOrCreateTile(world &World, int2 Tile)
     return Chunk.Tiles[LocalToIndex(LocalOf(Tile))];
 }
 
-inline float2 TileCenter(int2 Tile) { return {float2(Tile) * TILE_SIZE + TILE_DIM * 0.5f}; }
+inline float2 GetTileCenter(int2 Tile) { return {float2(Tile) * TILE_SIZE + TILE_DIM * 0.5f}; }
 
 inline float2 ScreenToWorld(float2 CameraPosition, f32 Zoom, float2 ScreenSize, float2 Screen) { return (Screen - ScreenSize * 0.5f) / Zoom + CameraPosition; }
 

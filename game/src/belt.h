@@ -1,8 +1,9 @@
 #pragma once
 
+#include <leis/types.h>
 #include <vector>
 
-#include <leis/types.h>
+#include "shared.h"
 
 constexpr s32 LANE_STRAIGHT = 256;
 constexpr s32 ITEM_SPACING = 64;
@@ -24,13 +25,16 @@ struct lane
 
 struct belt_line
 {
+    int2 Start = {0, 0};
+    int2 Direction = {1, 0};
+    s32 Tiles = 0;
     lane Lanes[LANE_SIDE_COUNT];
 };
 
-void BeltLineInit(belt_line &Line, s32 Tiles);
-void BeltLineUpdate(belt_line &Line, s32 Speed);
+void InitBeltLine(int2 Start, int2 Direction, s32 Tiles, belt_line *Belt);
+void UpdateBeltLine(belt_line &Belt, s32 Speed);
 
-bool LaneInsert(lane &Lane, u16 Item);
-void LaneUpdate(lane &Lane, s32 Speed);
-bool LaneFrontReady(const lane &Lane);
-u16 LanePopFront(lane &Lane);
+bool InsertLaneItem(lane &Lane, u16 Item);
+void UpdateLane(lane &Lane, s32 Speed);
+bool IsLaneFrontReady(const lane &Lane);
+u16 PopLaneFront(lane &Lane);
