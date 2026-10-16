@@ -31,22 +31,27 @@ struct belt_piece
     dir Out;
 };
 
-enum class line_output : u8
+enum class output_kind : u8
 {
-    OPEN,
     BLOCKED,
+    SINK,
+    ENTRY,
     SIDELOAD,
-    LOOP,
+};
+
+struct belt_output
+{
+    output_kind Kind = output_kind::BLOCKED;
+    s32 Line = -1;
+    s32 Side = LANE_SIDE_LEFT;
+    s32 Pos = 0;
 };
 
 struct belt_line
 {
     std::vector<belt_piece> Pieces;
     lane Lanes[LANE_SIDE_COUNT];
-    line_output Output = line_output::OPEN;
-    s32 OutputLine = -1;
-    s32 OutputSide = LANE_SIDE_LEFT;
-    s32 OutputPos = 0;
+    belt_output Output;
 };
 
 s32 GetPieceLaneLength(const belt_piece &Piece, s32 Side);

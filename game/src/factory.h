@@ -2,19 +2,28 @@
 
 #include <vector>
 
+#include "assets.h"
 #include "belt.h"
 #include "world.h"
 
 constexpr f64 SIM_TICK = 1.0 / 60.0;
 
+struct spawner
+{
+    u16 Item;
+    s32 Interval;
+    belt_output Output;
+    s32 NextSide = LANE_SIDE_LEFT;
+};
+
 struct factory
 {
     std::vector<belt_line> Lines;
+    std::vector<spawner> Spawners;
     f64 Accumulator = 0.0;
     u64 Tick = 0;
     s32 BeltSpeed = 0;
-    u16 SourceItems[LANE_SIDE_COUNT] = {};
 };
 
-void RebuildBeltLines(const world &World, std::vector<belt_line> *Lines);
+void RebuildFactory(const world &World, const assets &Assets, factory *Factory);
 void UpdateFactory(factory *Factory, f32 Dt);

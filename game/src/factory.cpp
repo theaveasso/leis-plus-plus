@@ -5,7 +5,7 @@
 
 #include <leis/math.h>
 
-constexpr u64 SOURCE_INTERVAL = 30;
+using piece_map = std::unordered_map<u64, std::pair<s32, s32>>;
 
 static dir GetBeltDir(const world &World, int2 Tile)
 {
@@ -69,45 +69,34 @@ static void AddLine(const world &World, int2 Start, std::unordered_set<u64> *Vis
     Lines->push_back(std::move(Line));
 }
 
-static void LinkLineOutput(std::vector<belt_line> &Lines, const std::unordered_map<u64, std::pair<s32, s32>> &PieceAt, s32 Index)
+static belt_output FindOutput(const world &World, const assets &Assets, const std::vector<belt_line> &Lines, const piece_map &PieceAt, int2 From, dir Out)
 {
-    belt_line &Line = Lines[Index];
-    const belt_piece &Last = Line.Pieces.back();
-    const int2 Next = Last.Tile + GetDirectionStep(Last.Out);
+    const int2 Next = From + GetDirectionStep(Out);
+    const tile *T = FindTile(World, Next);
+    if(T && T->Building != 0)
+    {
+        const building &Building = World.Buildings[T->Building - 1];
+        const bool Sink = Assets.Buildings[Building.Proto].Kind == building_kind::SINK;
+        return {.Kind = Sink ? output_kind::SINK : output_kind::BLOCKED};
+    }
 
     const auto It = PieceAt.find(MakeKey(Next));
-    if(It == PieceAt.end())
-    {
-        Line.Output = line_output::OPEN;
-        return;
-    }
+    if(It == PieceAt.end()) return {};
 
     const auto [TargetLine, TargetPiece] = It->second;
     const belt_piece &Target = Lines[TargetLine].Pieces[TargetPiece];
-    if(TargetLine == Index && TargetPiece == 0 && Target.In == Last.Out)
-    {
-        Line.Output = line_output::LOOP;
-        return;
-    }
+    if(TargetPiece == 0 && Target.In == Out) return {.Kind = output_kind::ENTRY, .Line = TargetLine};
 
     const int2 TargetDir = GetDirectionStep(Target.Out);
-    const bool Perpendicular = glm::dot(float2(TargetDir), float2(GetDirectionStep(Last.Out))) == 0.0f;
-    if(Target.In != Target.Out || !Perpendicular)
-    {
-        Line.Output = line_output::BLOCKED;
-        return;
-    }
+    const bool Perpendicular = TargetDir.x * GetDirectionStep(Out).x + TargetDir.y * GetDirectionStep(Out).y == 0;
+    if(Target.In != Target.Out || !Perpendicular) return {};
 
     const int2 TargetLeft = int2(TargetDir.y, -TargetDir.x);
-    const s32 Side = (Last.Tile - Next == TargetLeft) ? LANE_SIDE_LEFT : LANE_SIDE_RIGHT;
+    const s32 Side = (From - Next == TargetLeft) ? LANE_SIDE_LEFT : LANE_SIDE_RIGHT;
     s32 Pos = LANE_STRAIGHT / 2;
     const std::vector<belt_piece> &Pieces = Lines[TargetLine].Pieces;
     for(size_t P = TargetPiece + 1; P < Pieces.size(); ++P) Pos += GetPieceLaneLength(Pieces[P], Side);
-
-    Line.Output = line_output::SIDELOAD;
-    Line.OutputLine = TargetLine;
-    Line.OutputSide = Side;
-    Line.OutputPos = Pos;
+    return {.Kind = output_kind::SIDELOAD, .Line = TargetLine, .Side = Side, .Pos = Pos};
 }
 
 struct saved_item
@@ -140,7 +129,7 @@ static void SaveItems(const std::vector<belt_line> &Lines, std::vector<saved_ite
     }
 }
 
-static void RestoreItems(std::vector<belt_line> &Lines, const std::unordered_map<u64, std::pair<s32, s32>> &PieceAt, const std::vector<saved_item> &Items)
+static void RestoreItems(std::vector<belt_line> &Lines, const piece_map &PieceAt, const std::vector<saved_item> &Items)
 {
     for(const saved_item &Saved : Items)
     {
@@ -157,11 +146,8 @@ static void RestoreItems(std::vector<belt_line> &Lines, const std::unordered_map
     }
 }
 
-void RebuildBeltLines(const world &World, std::vector<belt_line> *Lines)
+static void BuildLines(const world &World, std::vector<belt_line> *Lines)
 {
-    std::vector<saved_item> Saved;
-    SaveItems(*Lines, &Saved);
-    Lines->clear();
     std::vector<int2> Belts;
     for(const auto &[Key, Chunk] : World.Chunks)
     {
@@ -181,46 +167,66 @@ void RebuildBeltLines(const world &World, std::vector<belt_line> *Lines)
     {
         if(!Visited.count(MakeKey(Tile))) AddLine(World, Tile, &Visited, Lines);
     }
+}
 
-    std::unordered_map<u64, std::pair<s32, s32>> PieceAt;
-    for(s32 L = 0; L < (s32)Lines->size(); ++L)
+void RebuildFactory(const world &World, const assets &Assets, factory *Factory)
+{
+    std::vector<belt_line> &Lines = Factory->Lines;
+    std::vector<saved_item> Saved;
+    SaveItems(Lines, &Saved);
+    Lines.clear();
+    BuildLines(World, &Lines);
+
+    piece_map PieceAt;
+    for(s32 L = 0; L < (s32)Lines.size(); ++L)
     {
-        for(s32 P = 0; P < (s32)(*Lines)[L].Pieces.size(); ++P) PieceAt[MakeKey((*Lines)[L].Pieces[P].Tile)] = {L, P};
+        for(s32 P = 0; P < (s32)Lines[L].Pieces.size(); ++P) PieceAt[MakeKey(Lines[L].Pieces[P].Tile)] = {L, P};
     }
-    for(s32 L = 0; L < (s32)Lines->size(); ++L) LinkLineOutput(*Lines, PieceAt, L);
-    RestoreItems(*Lines, PieceAt, Saved);
+    for(belt_line &Line : Lines)
+    {
+        const belt_piece &Last = Line.Pieces.back();
+        Line.Output = FindOutput(World, Assets, Lines, PieceAt, Last.Tile, Last.Out);
+    }
+    RestoreItems(Lines, PieceAt, Saved);
+
+    Factory->Spawners.clear();
+    for(const building &Building : World.Buildings)
+    {
+        const building_proto &Proto = Assets.Buildings[Building.Proto];
+        if(!Building.Alive || Proto.Kind != building_kind::SPAWNER) continue;
+        const belt_output Output = FindOutput(World, Assets, Lines, PieceAt, Building.Origin, Building.Direction);
+        Factory->Spawners.push_back({.Item = Proto.Item, .Interval = Proto.Interval, .Output = Output});
+    }
+}
+
+static bool Deliver(factory *Factory, const belt_output &Output, s32 Side, u16 Item)
+{
+    switch(Output.Kind)
+    {
+        case output_kind::BLOCKED: return false;
+        case output_kind::SINK: return true;
+        case output_kind::ENTRY: return InsertLaneItem(Factory->Lines[Output.Line].Lanes[Side], Item);
+        case output_kind::SIDELOAD: return InsertLaneItemAt(Factory->Lines[Output.Line].Lanes[Output.Side], Output.Pos, Item);
+    }
+    return false;
 }
 
 static void TickFactory(factory *Factory)
 {
     for(belt_line &Line : Factory->Lines)
     {
-        for(lane &Lane : Line.Lanes)
+        for(s32 Side = 0; Side < LANE_SIDE_COUNT; ++Side)
         {
-            if(!IsLaneFrontReady(Lane)) continue;
-            switch(Line.Output)
-            {
-                case line_output::OPEN: PopLaneFront(Lane); break;
-                case line_output::BLOCKED: break;
-                case line_output::LOOP:
-                    if(InsertLaneItem(Lane, Lane.Items[0])) PopLaneFront(Lane);
-                    break;
-                case line_output::SIDELOAD:
-                {
-                    lane &Target = Factory->Lines[Line.OutputLine].Lanes[Line.OutputSide];
-                    if(InsertLaneItemAt(Target, Line.OutputPos, Lane.Items[0])) PopLaneFront(Lane);
-                    break;
-                }
-            }
+            lane &Lane = Line.Lanes[Side];
+            if(IsLaneFrontReady(Lane) && Deliver(Factory, Line.Output, Side, Lane.Items[0])) PopLaneFront(Lane);
         }
         UpdateBeltLine(Line, Factory->BeltSpeed);
-        if(Factory->Tick % SOURCE_INTERVAL == 0)
-        {
-            for(s32 Side = 0; Side < LANE_SIDE_COUNT; ++Side)
-            {
-                if(Factory->SourceItems[Side]) InsertLaneItem(Line.Lanes[Side], Factory->SourceItems[Side]);
-            }
-        }
+    }
+
+    for(spawner &Spawner : Factory->Spawners)
+    {
+        if(Factory->Tick % Spawner.Interval != 0) continue;
+        if(Deliver(Factory, Spawner.Output, Spawner.NextSide, Spawner.Item)) Spawner.NextSide ^= 1;
     }
     ++Factory->Tick;
 }
