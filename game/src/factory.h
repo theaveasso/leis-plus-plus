@@ -16,10 +16,17 @@ struct spawner
     s32 NextSide = LANE_SIDE_LEFT;
 };
 
+struct splitter
+{
+    belt_output Outputs[2];
+    s32 Next[LANE_SIDE_COUNT] = {};
+};
+
 struct factory
 {
     std::vector<belt_line> Lines;
     std::vector<spawner> Spawners;
+    std::vector<splitter> Splitters;
     f64 Accumulator = 0.0;
     u64 Tick = 0;
     s32 BeltSpeed = 0;

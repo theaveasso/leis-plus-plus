@@ -7,83 +7,109 @@
 
 using piece_map = std::unordered_map<u64, std::pair<s32, s32>>;
 
+struct link_context
+{
+    const world &World;
+    const assets &Assets;
+    const std::vector<belt_line> &Lines;
+    piece_map PieceAt;
+    std::vector<s32> SplitterOf;
+};
+
 static dir GetBeltDir(const world &World, int2 Tile)
 {
     const tile *T = FindTile(World, Tile);
     return T ? T->BeltDir : dir::NONE;
 }
 
-static bool FeedsInto(const world &World, int2 From, int2 To)
+static dir GetFeedDir(const link_context &Context, int2 Tile)
 {
-    const dir Direction = GetBeltDir(World, From);
+    const tile *T = FindTile(Context.World, Tile);
+    if(!T) return dir::NONE;
+    if(T->Building == 0) return T->BeltDir;
+    const building &Building = Context.World.Buildings[T->Building - 1];
+    const building_proto &Proto = Context.Assets.Buildings[Building.Proto];
+    return Proto.Kind == building_kind::SPLITTER ? Building.Direction : dir::NONE;
+}
+
+static bool FeedsInto(const link_context &Context, int2 From, int2 To)
+{
+    const dir Direction = GetFeedDir(Context, From);
     return Direction != dir::NONE && From + GetDirectionStep(Direction) == To;
 }
 
-static bool FindUpstream(const world &World, int2 Tile, int2 *Upstream)
+static bool FindUpstream(const link_context &Context, int2 Tile, int2 *Upstream)
 {
-    const dir Out = GetBeltDir(World, Tile);
+    const dir Out = GetBeltDir(Context.World, Tile);
     if(Out == dir::NONE) return false;
     const int2 Back = Tile - GetDirectionStep(Out);
-    if(FeedsInto(World, Back, Tile))
+    if(FeedsInto(Context, Back, Tile))
     {
         *Upstream = Back;
         return true;
     }
 
     const int2 Side = GetDirectionStep(RotateDirection(Out));
-    const bool FromA = FeedsInto(World, Tile + Side, Tile);
-    const bool FromB = FeedsInto(World, Tile - Side, Tile);
+    const bool FromA = FeedsInto(Context, Tile + Side, Tile);
+    const bool FromB = FeedsInto(Context, Tile - Side, Tile);
     if(FromA == FromB) return false;
     *Upstream = FromA ? Tile + Side : Tile - Side;
     return true;
 }
 
-static bool FindDownstream(const world &World, int2 Tile, int2 *Downstream)
+static bool FindDownstream(const link_context &Context, int2 Tile, int2 *Downstream)
 {
-    const int2 Next = Tile + GetDirectionStep(GetBeltDir(World, Tile));
+    const int2 Next = Tile + GetDirectionStep(GetBeltDir(Context.World, Tile));
     int2 Upstream;
-    if(!FindUpstream(World, Next, &Upstream) || Upstream != Tile) return false;
+    if(!FindUpstream(Context, Next, &Upstream) || Upstream != Tile) return false;
     *Downstream = Next;
     return true;
 }
 
-static belt_piece MakePiece(const world &World, int2 Tile)
+static belt_piece MakePiece(const link_context &Context, int2 Tile)
 {
-    const dir Out = GetBeltDir(World, Tile);
+    const dir Out = GetBeltDir(Context.World, Tile);
     int2 Upstream;
-    const dir In = FindUpstream(World, Tile, &Upstream) ? GetBeltDir(World, Upstream) : Out;
+    const dir In = FindUpstream(Context, Tile, &Upstream) ? GetFeedDir(Context, Upstream) : Out;
     return {.Tile = Tile, .In = In, .Out = Out};
 }
 
-static void AddLine(const world &World, int2 Start, std::unordered_set<u64> *Visited, std::vector<belt_line> *Lines)
+static void AddLine(const link_context &Context, int2 Start, std::unordered_set<u64> *Visited, std::vector<belt_line> *Lines)
 {
     std::vector<belt_piece> Pieces;
     int2 Tile = Start;
     while(Visited->insert(MakeKey(Tile)).second)
     {
-        Pieces.push_back(MakePiece(World, Tile));
-        if(!FindDownstream(World, Tile, &Tile)) break;
+        Pieces.push_back(MakePiece(Context, Tile));
+        if(!FindDownstream(Context, Tile, &Tile)) break;
     }
     belt_line Line;
     InitBeltLine(std::move(Pieces), &Line);
     Lines->push_back(std::move(Line));
 }
 
-static belt_output FindOutput(const world &World, const assets &Assets, const std::vector<belt_line> &Lines, const piece_map &PieceAt, int2 From, dir Out)
+static belt_output FindOutput(const link_context &Context, int2 From, dir Out)
 {
     const int2 Next = From + GetDirectionStep(Out);
-    const tile *T = FindTile(World, Next);
+    const tile *T = FindTile(Context.World, Next);
     if(T && T->Building != 0)
     {
-        const building &Building = World.Buildings[T->Building - 1];
-        const bool Sink = Assets.Buildings[Building.Proto].Kind == building_kind::SINK;
-        return {.Kind = Sink ? output_kind::SINK : output_kind::BLOCKED};
+        const building &Building = Context.World.Buildings[T->Building - 1];
+        switch(Context.Assets.Buildings[Building.Proto].Kind)
+        {
+            case building_kind::SINK: return {.Kind = output_kind::SINK};
+            case building_kind::SPLITTER:
+                if(Building.Direction != Out) return {};
+                return {.Kind = output_kind::SPLITTER, .Line = Context.SplitterOf[T->Building - 1]};
+            default: return {};
+        }
     }
 
-    const auto It = PieceAt.find(MakeKey(Next));
-    if(It == PieceAt.end()) return {};
+    const auto It = Context.PieceAt.find(MakeKey(Next));
+    if(It == Context.PieceAt.end()) return {};
 
     const auto [TargetLine, TargetPiece] = It->second;
+    const std::vector<belt_line> &Lines = Context.Lines;
     const belt_piece &Target = Lines[TargetLine].Pieces[TargetPiece];
     if(TargetPiece == 0 && Target.In == Out) return {.Kind = output_kind::ENTRY, .Line = TargetLine};
 
@@ -93,10 +119,19 @@ static belt_output FindOutput(const world &World, const assets &Assets, const st
 
     const int2 TargetLeft = int2(TargetDir.y, -TargetDir.x);
     const s32 Side = (From - Next == TargetLeft) ? LANE_SIDE_LEFT : LANE_SIDE_RIGHT;
-    s32 Pos = LANE_STRAIGHT / 2;
+    s32 After = 0;
     const std::vector<belt_piece> &Pieces = Lines[TargetLine].Pieces;
-    for(size_t P = TargetPiece + 1; P < Pieces.size(); ++P) Pos += GetPieceLaneLength(Pieces[P], Side);
-    return {.Kind = output_kind::SIDELOAD, .Line = TargetLine, .Side = Side, .Pos = Pos};
+    for(size_t P = TargetPiece + 1; P < Pieces.size(); ++P) After += GetPieceLaneLength(Pieces[P], Side);
+
+    const int2 OutStep = GetDirectionStep(Out);
+    const bool LeftEntersEarly = int2(OutStep.y, -OutStep.x) == -TargetDir;
+    const s32 Early = After + LANE_STRAIGHT * 3 / 4;
+    const s32 Late = After + LANE_STRAIGHT / 4;
+
+    belt_output Output = {.Kind = output_kind::SIDELOAD, .Line = TargetLine, .Side = Side};
+    Output.Pos[LANE_SIDE_LEFT] = LeftEntersEarly ? Early : Late;
+    Output.Pos[LANE_SIDE_RIGHT] = LeftEntersEarly ? Late : Early;
+    return Output;
 }
 
 struct saved_item
@@ -146,10 +181,10 @@ static void RestoreItems(std::vector<belt_line> &Lines, const piece_map &PieceAt
     }
 }
 
-static void BuildLines(const world &World, std::vector<belt_line> *Lines)
+static void BuildLines(const link_context &Context, std::vector<belt_line> *Lines)
 {
     std::vector<int2> Belts;
-    for(const auto &[Key, Chunk] : World.Chunks)
+    for(const auto &[Key, Chunk] : Context.World.Chunks)
     {
         for(s32 I = 0; I < CHUNK_SIZE * CHUNK_SIZE; ++I)
         {
@@ -161,11 +196,12 @@ static void BuildLines(const world &World, std::vector<belt_line> *Lines)
     for(int2 Tile : Belts)
     {
         int2 Upstream;
-        if(!FindUpstream(World, Tile, &Upstream)) AddLine(World, Tile, &Visited, Lines);
+        const bool FedByBelt = FindUpstream(Context, Tile, &Upstream) && GetBeltDir(Context.World, Upstream) != dir::NONE;
+        if(!FedByBelt) AddLine(Context, Tile, &Visited, Lines);
     }
     for(int2 Tile : Belts)
     {
-        if(!Visited.count(MakeKey(Tile))) AddLine(World, Tile, &Visited, Lines);
+        if(!Visited.count(MakeKey(Tile))) AddLine(Context, Tile, &Visited, Lines);
     }
 }
 
@@ -175,27 +211,48 @@ void RebuildFactory(const world &World, const assets &Assets, factory *Factory)
     std::vector<saved_item> Saved;
     SaveItems(Lines, &Saved);
     Lines.clear();
-    BuildLines(World, &Lines);
+    link_context Context = {.World = World, .Assets = Assets, .Lines = Lines, .PieceAt = {}, .SplitterOf = {}};
+    BuildLines(Context, &Lines);
 
-    piece_map PieceAt;
     for(s32 L = 0; L < (s32)Lines.size(); ++L)
     {
-        for(s32 P = 0; P < (s32)Lines[L].Pieces.size(); ++P) PieceAt[MakeKey(Lines[L].Pieces[P].Tile)] = {L, P};
+        for(s32 P = 0; P < (s32)Lines[L].Pieces.size(); ++P) Context.PieceAt[MakeKey(Lines[L].Pieces[P].Tile)] = {L, P};
     }
+
+    Factory->Splitters.clear();
+    Context.SplitterOf.assign(World.Buildings.size(), -1);
+    for(size_t B = 0; B < World.Buildings.size(); ++B)
+    {
+        const building &Building = World.Buildings[B];
+        if(!Building.Alive || Assets.Buildings[Building.Proto].Kind != building_kind::SPLITTER) continue;
+        Context.SplitterOf[B] = (s32)Factory->Splitters.size();
+        Factory->Splitters.push_back({});
+    }
+
     for(belt_line &Line : Lines)
     {
         const belt_piece &Last = Line.Pieces.back();
-        Line.Output = FindOutput(World, Assets, Lines, PieceAt, Last.Tile, Last.Out);
+        Line.Output = FindOutput(Context, Last.Tile, Last.Out);
     }
-    RestoreItems(Lines, PieceAt, Saved);
+    RestoreItems(Lines, Context.PieceAt, Saved);
 
     Factory->Spawners.clear();
-    for(const building &Building : World.Buildings)
+    for(size_t B = 0; B < World.Buildings.size(); ++B)
     {
+        const building &Building = World.Buildings[B];
         const building_proto &Proto = Assets.Buildings[Building.Proto];
-        if(!Building.Alive || Proto.Kind != building_kind::SPAWNER) continue;
-        const belt_output Output = FindOutput(World, Assets, Lines, PieceAt, Building.Origin, Building.Direction);
-        Factory->Spawners.push_back({.Item = Proto.Item, .Interval = Proto.Interval, .Output = Output});
+        if(!Building.Alive) continue;
+        if(Proto.Kind == building_kind::SPAWNER)
+        {
+            const belt_output Output = FindOutput(Context, Building.Origin, Building.Direction);
+            Factory->Spawners.push_back({.Item = Proto.Item, .Interval = Proto.Interval, .Output = Output});
+        }
+        if(Proto.Kind == building_kind::SPLITTER)
+        {
+            splitter &Splitter = Factory->Splitters[Context.SplitterOf[B]];
+            const int2 Across = (Building.Size.x > 1) ? int2(1, 0) : int2(0, 1);
+            for(s32 Slot = 0; Slot < 2; ++Slot) Splitter.Outputs[Slot] = FindOutput(Context, Building.Origin + Across * Slot, Building.Direction);
+        }
     }
 }
 
@@ -206,7 +263,21 @@ static bool Deliver(factory *Factory, const belt_output &Output, s32 Side, u16 I
         case output_kind::BLOCKED: return false;
         case output_kind::SINK: return true;
         case output_kind::ENTRY: return InsertLaneItem(Factory->Lines[Output.Line].Lanes[Side], Item);
-        case output_kind::SIDELOAD: return InsertLaneItemAt(Factory->Lines[Output.Line].Lanes[Output.Side], Output.Pos, Item);
+        case output_kind::SIDELOAD: return InsertLaneItemAt(Factory->Lines[Output.Line].Lanes[Output.Side], Output.Pos[Side], Item);
+        case output_kind::SPLITTER:
+        {
+            splitter &Splitter = Factory->Splitters[Output.Line];
+            for(s32 Try = 0; Try < 2; ++Try)
+            {
+                const s32 Slot = Splitter.Next[Side] ^ Try;
+                if(Deliver(Factory, Splitter.Outputs[Slot], Side, Item))
+                {
+                    Splitter.Next[Side] = Slot ^ 1;
+                    return true;
+                }
+            }
+            return false;
+        }
     }
     return false;
 }

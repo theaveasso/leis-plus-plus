@@ -6,14 +6,16 @@ int2 GetBuildingSize(const building_proto &Proto, dir Direction)
     return Turned ? int2(Proto.Size.y, Proto.Size.x) : Proto.Size;
 }
 
-bool CanPlaceBuilding(const world &World, int2 Origin, int2 Size)
+bool CanPlaceBuilding(const world &World, const building_proto &Proto, int2 Origin, int2 Size)
 {
+    const bool ReplacesBelts = Proto.Kind == building_kind::SPLITTER;
     for(s32 Y = 0; Y < Size.y; ++Y)
     {
         for(s32 X = 0; X < Size.x; ++X)
         {
             const tile *T = FindTile(World, Origin + int2(X, Y));
-            if(!T || !(T->Flags & TILE_OWNED) || T->BeltDir != dir::NONE || T->Building != 0) return false;
+            if(!T || !(T->Flags & TILE_OWNED) || T->Building != 0) return false;
+            if(T->BeltDir != dir::NONE && !ReplacesBelts) return false;
         }
     }
     return true;
@@ -23,7 +25,12 @@ static void SetFootprint(world &World, const building &Building, u32 Value)
 {
     for(s32 Y = 0; Y < Building.Size.y; ++Y)
     {
-        for(s32 X = 0; X < Building.Size.x; ++X) FindTile(World, Building.Origin + int2(X, Y))->Building = Value;
+        for(s32 X = 0; X < Building.Size.x; ++X)
+        {
+            tile *T = FindTile(World, Building.Origin + int2(X, Y));
+            T->Building = Value;
+            T->BeltDir = dir::NONE;
+        }
     }
 }
 

@@ -231,7 +231,12 @@ static bool ReadBuilding(lua_State *L, const char *File, const assets &Assets, b
         Proto->Kind = building_kind::SINK;
         return true;
     }
-    fprintf(stderr, "%s: %s.kind '%s' is not one of belt, spawner, sink\n", File, Name, Kind.c_str());
+    if(Kind == "splitter")
+    {
+        Proto->Kind = building_kind::SPLITTER;
+        return true;
+    }
+    fprintf(stderr, "%s: %s.kind '%s' is not one of belt, spawner, sink, splitter\n", File, Name, Kind.c_str());
     return false;
 }
 

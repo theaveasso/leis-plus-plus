@@ -117,7 +117,7 @@ void DrawBeltItems(leis2d::renderer *Renderer, const std::vector<belt_line> &Lin
     }
 }
 
-static bool HasDirection(building_kind Kind) { return Kind == building_kind::SPAWNER; }
+static bool HasDirection(building_kind Kind) { return Kind == building_kind::SPAWNER || Kind == building_kind::SPLITTER; }
 
 static void DrawBuildingRect(leis2d::renderer *Renderer, int2 Origin, int2 Size, dir Direction, bool ShowDirection, float4 Tint)
 {
@@ -143,7 +143,7 @@ void DrawBuildGhost(leis2d::renderer *Renderer, const world &World, const assets
     if(Proto.Kind != building_kind::BELT)
     {
         const int2 Size = GetBuildingSize(Proto, State.Direction);
-        const float4 Tint = CanPlaceBuilding(World, Hover, Size) ? GHOST_COLOR : BLOCKED_COLOR;
+        const float4 Tint = CanPlaceBuilding(World, Proto, Hover, Size) ? GHOST_COLOR : BLOCKED_COLOR;
         DrawBuildingRect(Renderer, Hover, Size, State.Direction, HasDirection(Proto.Kind), Tint);
         return;
     }

@@ -37,6 +37,7 @@ enum class output_kind : u8
     SINK,
     ENTRY,
     SIDELOAD,
+    SPLITTER,
 };
 
 struct belt_output
@@ -44,7 +45,7 @@ struct belt_output
     output_kind Kind = output_kind::BLOCKED;
     s32 Line = -1;
     s32 Side = LANE_SIDE_LEFT;
-    s32 Pos = 0;
+    s32 Pos[LANE_SIDE_COUNT] = {};
 };
 
 struct belt_line

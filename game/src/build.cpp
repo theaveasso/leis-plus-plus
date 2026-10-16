@@ -81,7 +81,7 @@ bool UpdateBuild(world &World, const assets &Assets, const controls &Controls, i
         if(leis::WasPressed(Controls.Place))
         {
             const int2 Size = GetBuildingSize(Proto, State->Direction);
-            if(!CanPlaceBuilding(World, Hover, Size)) return false;
+            if(!CanPlaceBuilding(World, Proto, Hover, Size)) return false;
             PlaceBuilding(World, State->Selected, Hover, Size, State->Direction);
             return true;
         }

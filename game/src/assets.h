@@ -18,6 +18,7 @@ enum class building_kind : u8
     BELT,
     SPAWNER,
     SINK,
+    SPLITTER,
 };
 
 struct building_proto
