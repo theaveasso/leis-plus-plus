@@ -1,5 +1,5 @@
-set(HEADER_FILES src/world.h)
-set(SOURCE_FILES src/main.cpp)
+set(HEADER_FILES src/world.h src/belt.h)
+set(SOURCE_FILES src/main.cpp src/belt.cpp)
 add_executable(game ${HEADER_FILES} ${SOURCE_FILES})
 
 target_compile_definitions(

@@ -1,6 +1,7 @@
 #include <cstdlib>
 
 #include <leis/leis2d.h>
+#include <leis/math.h>
 #include <leis/platform/window.h>
 
 #include "world.h"
@@ -168,8 +169,7 @@ void UpdateCamera(leis2d::camera &Camera, camera_controller &CameraController, c
         float2 Mouse = {Input.MouseX, Input.MouseY};
         float2 Before = ScreenToWorld(Camera.Position, Camera.Zoom, ScreenSize, Mouse);
         Camera.Zoom *= pow(CAMERA_ZOOM_STEP, Input.WheelY);
-        if(Camera.Zoom > CAMERA_ZOOM_MAX) Camera.Zoom = CAMERA_ZOOM_MAX;
-        if(Camera.Zoom < CAMERA_ZOOM_MIN) Camera.Zoom = CAMERA_ZOOM_MIN;
+        Camera.Zoom = Clamp(CAMERA_ZOOM_MIN, CAMERA_ZOOM_MAX, Camera.Zoom);
         float2 After = ScreenToWorld(Camera.Position, Camera.Zoom, ScreenSize, Mouse);
         Camera.Position += Before - After;
     }
