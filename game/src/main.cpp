@@ -7,6 +7,7 @@
 #include "assets.h"
 #include "build.h"
 #include "draw.h"
+#include "factory.h"
 #include "world.h"
 
 constexpr u32 FRAMES_IN_FLIGHT = 2;
@@ -69,6 +70,7 @@ int main()
 
     world World = {};
     MakeStartIsland(World);
+    std::vector<belt_line> Lines;
 
     f64 LastTime = leis::GetTime();
     while(!leis::WindowShouldClose(App.Window))
@@ -95,9 +97,10 @@ int main()
             leis::WaitEvents(App.Window, &App.Input);
             continue;
         }
-        UpdateBuild(World, App.Input, Hover, &App.BuildState);
+        if(UpdateBuild(World, App.Input, Hover, &App.BuildState)) RebuildBeltLines(World, &Lines);
         DrawWorld(App.Renderer, World, *App.Ground);
         DrawPlacedBelts(App.Renderer, World);
+        DrawBeltLines(App.Renderer, Lines);
         DrawBuildGhost(App.Renderer, App.BuildState, Hover);
         leis2d::EndFrame(App.Renderer);
     }

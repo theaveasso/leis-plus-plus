@@ -47,7 +47,7 @@ dir GetPathDirection(const build_state &State, size_t I)
     return State.Direction;
 }
 
-void UpdateBuild(world &World, const leis::input &Input, int2 Hover, build_state *State)
+bool UpdateBuild(world &World, const leis::input &Input, int2 Hover, build_state *State)
 {
     const leis::button LeftButton = Input.Mouse[leis::mouse_button::MOUSE_BUTTON_LEFT];
     const leis::button RightButton = Input.Mouse[leis::mouse_button::MOUSE_BUTTON_RIGHT];
@@ -63,7 +63,7 @@ void UpdateBuild(world &World, const leis::input &Input, int2 Hover, build_state
     if(State->Dragging && (leis::WasPressed(RightButton) || leis::WasPressed(Input.Keys[leis::key::KEY_ESCAPE])))
     {
         CancelBuild(State);
-        return;
+        return false;
     }
 
     if(State->Dragging) ExtendPath(State->Path, Hover, State->Direction);
@@ -73,12 +73,17 @@ void UpdateBuild(world &World, const leis::input &Input, int2 Hover, build_state
         for(size_t I = 0; I < State->Path.size(); ++I) PlaceBelt(World, State->Path[I], GetPathDirection(*State, I));
         State->Direction = GetPathDirection(*State, State->Path.size() - 1);
         CancelBuild(State);
-        return;
+        return true;
     }
 
     if(!State->Dragging && leis::IsDown(RightButton))
     {
         tile *T = FindTile(World, Hover);
-        if(T) T->BeltDir = dir::NONE;
+        if(T && T->BeltDir != dir::NONE)
+        {
+            T->BeltDir = dir::NONE;
+            return true;
+        }
     }
+    return false;
 }
