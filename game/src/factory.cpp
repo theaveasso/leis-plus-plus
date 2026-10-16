@@ -1,5 +1,6 @@
 #include "factory.h"
 
+#include <unordered_map>
 #include <unordered_set>
 
 constexpr u64 SOURCE_INTERVAL = 30;
@@ -66,6 +67,47 @@ static void AddLine(world &World, int2 Start, std::unordered_set<u64> *Visited, 
     Lines->push_back(std::move(Line));
 }
 
+static void LinkLineOutput(std::vector<belt_line> &Lines, const std::unordered_map<u64, std::pair<s32, s32>> &PieceAt, s32 Index)
+{
+    belt_line &Line = Lines[Index];
+    const belt_piece &Last = Line.Pieces.back();
+    const int2 Next = Last.Tile + GetDirectionStep(Last.Out);
+
+    const auto It = PieceAt.find(ChunkKey(Next));
+    if(It == PieceAt.end())
+    {
+        Line.Output = line_output::OPEN;
+        return;
+    }
+
+    const auto [TargetLine, TargetPiece] = It->second;
+    const belt_piece &Target = Lines[TargetLine].Pieces[TargetPiece];
+    if(TargetLine == Index && TargetPiece == 0 && Target.In == Last.Out)
+    {
+        Line.Output = line_output::LOOP;
+        return;
+    }
+
+    const int2 TargetDir = GetDirectionStep(Target.Out);
+    const bool Perpendicular = glm::dot(float2(TargetDir), float2(GetDirectionStep(Last.Out))) == 0.0f;
+    if(Target.In != Target.Out || !Perpendicular)
+    {
+        Line.Output = line_output::BLOCKED;
+        return;
+    }
+
+    const int2 TargetLeft = int2(TargetDir.y, -TargetDir.x);
+    const s32 Side = (Last.Tile - Next == TargetLeft) ? LANE_SIDE_LEFT : LANE_SIDE_RIGHT;
+    s32 Pos = LANE_STRAIGHT / 2;
+    const std::vector<belt_piece> &Pieces = Lines[TargetLine].Pieces;
+    for(size_t P = TargetPiece + 1; P < Pieces.size(); ++P) Pos += GetPieceLaneLength(Pieces[P], Side);
+
+    Line.Output = line_output::SIDELOAD;
+    Line.OutputLine = TargetLine;
+    Line.OutputSide = Side;
+    Line.OutputPos = Pos;
+}
+
 void RebuildBeltLines(world &World, std::vector<belt_line> *Lines)
 {
     Lines->clear();
@@ -88,6 +130,13 @@ void RebuildBeltLines(world &World, std::vector<belt_line> *Lines)
     {
         if(!Visited.count(ChunkKey(Tile))) AddLine(World, Tile, &Visited, Lines);
     }
+
+    std::unordered_map<u64, std::pair<s32, s32>> PieceAt;
+    for(s32 L = 0; L < (s32)Lines->size(); ++L)
+    {
+        for(s32 P = 0; P < (s32)(*Lines)[L].Pieces.size(); ++P) PieceAt[ChunkKey((*Lines)[L].Pieces[P].Tile)] = {L, P};
+    }
+    for(s32 L = 0; L < (s32)Lines->size(); ++L) LinkLineOutput(*Lines, PieceAt, L);
 }
 
 static void TickFactory(factory *Factory)
@@ -96,7 +145,19 @@ static void TickFactory(factory *Factory)
     {
         for(lane &Lane : Line.Lanes)
         {
-            if(IsLaneFrontReady(Lane)) PopLaneFront(Lane);
+            if(!IsLaneFrontReady(Lane)) continue;
+            switch(Line.Output)
+            {
+                case line_output::OPEN: PopLaneFront(Lane); break;
+                case line_output::BLOCKED: break;
+                case line_output::LOOP:
+                    if(InsertLaneItem(Lane, Lane.Items[0])) PopLaneFront(Lane);
+                    break;
+                case line_output::SIDELOAD:
+                    lane &Target = Factory->Lines[Line.OutputLine].Lanes[Line.OutputSide];
+                    if(InsertLaneItemAt(Target, Line.OutputPos, Lane.Items[0])) PopLaneFront(Lane);
+                    break;
+            }
         }
         UpdateBeltLine(Line, BELT_SPEED);
         if(Factory->Tick % SOURCE_INTERVAL == 0)

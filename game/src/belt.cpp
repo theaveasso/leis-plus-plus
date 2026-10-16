@@ -40,6 +40,34 @@ bool InsertLaneItem(lane &Lane, u16 Item)
     return true;
 }
 
+bool InsertLaneItemAt(lane &Lane, s32 Pos, u16 Item)
+{
+    size_t I = 0;
+    s32 Front = 0;
+    while(I < Lane.Gaps.size() && Front + Lane.Gaps[I] < Pos)
+    {
+        Front += Lane.Gaps[I];
+        ++I;
+    }
+    if(I > 0 && Pos - Front < ITEM_SPACING) return false;
+
+    if(I < Lane.Gaps.size())
+    {
+        const s32 Behind = Front + Lane.Gaps[I];
+        if(Behind - Pos < ITEM_SPACING) return false;
+        Lane.Gaps[I] = Behind - Pos;
+    }
+    else
+    {
+        if(Pos > Lane.Length - ITEM_SPACING) return false;
+        Lane.Used = Pos;
+    }
+
+    Lane.Gaps.insert(Lane.Gaps.begin() + I, Pos - Front);
+    Lane.Items.insert(Lane.Items.begin() + I, Item);
+    return true;
+}
+
 void UpdateLane(lane &Lane, s32 Speed)
 {
     for(size_t I = 0; I < Lane.Gaps.size(); ++I)

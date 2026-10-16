@@ -32,10 +32,22 @@ struct belt_piece
     dir Out;
 };
 
+enum class line_output : u8
+{
+    OPEN,
+    BLOCKED,
+    SIDELOAD,
+    LOOP,
+};
+
 struct belt_line
 {
     std::vector<belt_piece> Pieces;
     lane Lanes[LANE_SIDE_COUNT];
+    line_output Output = line_output::OPEN;
+    s32 OutputLine = -1;
+    s32 OutputSide = LANE_SIDE_LEFT;
+    s32 OutputPos = 0;
 };
 
 s32 GetPieceLaneLength(const belt_piece &Piece, s32 Side);
@@ -43,6 +55,7 @@ void InitBeltLine(std::vector<belt_piece> Pieces, belt_line *Belt);
 void UpdateBeltLine(belt_line &Belt, s32 Speed);
 
 bool InsertLaneItem(lane &Lane, u16 Item);
+bool InsertLaneItemAt(lane &Lane, s32 Pos, u16 Item);
 void UpdateLane(lane &Lane, s32 Speed);
 bool IsLaneFrontReady(const lane &Lane);
 u16 PopLaneFront(lane &Lane);
