@@ -112,7 +112,8 @@ int main()
 
 static bool InitApp(app *App)
 {
-    const leis::window_desc WindowDesc = {.Transparent = Transparent, .Decorated = false, .Floating = true};
+    const leis::window_desc WindowDesc = {
+        .Width = WINDOW_WIDTH, .Height = WINDOW_HEIGHT, .Title = APP_TITLE, .Transparent = Transparent, .Decorated = false, .Floating = true};
     if(App->Window = leis::OpenWindow(&WindowDesc); !App->Window) return false;
 
     const leis::device_desc DeviceDesc = {.Window = leis::GetNativeWindow(App->Window), .TransparentSwapchain = Transparent};

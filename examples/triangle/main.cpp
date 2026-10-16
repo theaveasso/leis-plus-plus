@@ -9,7 +9,8 @@ constexpr int WINDOW_HEIGHT = 720;
 
 int main()
 {
-    leis::window *Window = leis::OpenWindow(WINDOW_WIDTH, WINDOW_HEIGHT, "Leis Triangle");
+    const leis::window_desc WindowDesc = {.Width = WINDOW_WIDTH, .Height = WINDOW_HEIGHT, .Title = "Leis Triangle"};
+    leis::window *Window = leis::OpenWindow(&WindowDesc);
     if(!Window) return EXIT_FAILURE;
 
     const leis::device_desc DeviceDesc = {.Window = leis::GetNativeWindow(Window), .ApplicationName = "Leis Triangle"};

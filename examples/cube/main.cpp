@@ -59,7 +59,8 @@ constexpr u32 TEX_SIZE = 64;
 
 int main()
 {
-    leis::window *Window = leis::OpenWindow(WINDOW_WIDTH, WINDOW_HEIGHT, "Leis Cube");
+    const leis::window_desc WindowDesc = {.Width = WINDOW_WIDTH, .Height = WINDOW_HEIGHT, .Title = "Leis Cube"};
+    leis::window *Window = leis::OpenWindow(&WindowDesc);
     if(!Window) return EXIT_FAILURE;
 
     leis::device_desc DeviceDesc = {.Window = leis::GetNativeWindow(Window), .ApplicationName = "Leis Cube"};

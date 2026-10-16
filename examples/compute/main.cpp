@@ -24,13 +24,14 @@ struct app
     leis::pso *GraphicsPSO = nullptr;
 };
 
-static bool InitApp(app *App, int Width, int Height, const char *Title);
+static bool InitApp(app *App, const leis::window_desc *WindowDesc);
 static void DestroyApp(app *App);
 
 int main()
 {
     app App = {};
-    bool Okay = InitApp(&App, WINDOW_WIDTH, WINDOW_HEIGHT, "Leis Compute");
+    const leis::window_desc WindowDesc = {.Width = WINDOW_WIDTH, .Height = WINDOW_HEIGHT, .Title = "Leis Compute"};
+    bool Okay = InitApp(&App, &WindowDesc);
     if(Okay)
     {
         u64 Offset = 0;
@@ -119,9 +120,9 @@ int main()
     return EXIT_SUCCESS;
 }
 
-static bool InitApp(app *App, int Width, int Height, const char *Title)
+static bool InitApp(app *App, const leis::window_desc *WindowDesc)
 {
-    if(App->Window = leis::OpenWindow(Width, Height, Title); !App->Window) return false;
+    if(App->Window = leis::OpenWindow(WindowDesc); !App->Window) return false;
 
     leis::device_desc DeviceDesc = {.Window = leis::GetNativeWindow(App->Window)};
     if(App->Device = leis::InitDevice(&DeviceDesc); !App->Device) return false;
