@@ -4,8 +4,6 @@ find_program(LEIS_SPIRV_VAL NAMES spirv-val REQUIRED)
 set(LEIS_SLANG_FLAGS
     -target
     spirv
-    -profile
-    spirv_1_5
     -emit-spirv-directly
     -fvk-use-entrypoint-name
     -fvk-use-c-layout
