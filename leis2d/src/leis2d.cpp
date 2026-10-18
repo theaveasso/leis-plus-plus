@@ -59,10 +59,7 @@ u32 GetMipCount(u32 Width, u32 Height)
     return Count;
 }
 
-u64 GetMipByteCount(u32 Width, u32 Height, u32 Level)
-{
-    return (u64)Max(Width >> Level, 1u) * Max(Height >> Level, 1u) * 4;
-}
+u64 GetMipByteCount(u32 Width, u32 Height, u32 Level) { return (u64)Max(Width >> Level, 1u) * Max(Height >> Level, 1u) * 4; }
 
 void DownsampleMip(const u8 *Src, u32 SrcWidth, u32 SrcHeight, u8 *Dst)
 {
@@ -78,7 +75,8 @@ void DownsampleMip(const u8 *Src, u32 SrcWidth, u32 SrcHeight, u8 *Dst)
             const u32 X1 = Min(X * 2 + 1, SrcWidth - 1);
             for(u32 C = 0; C < 4; ++C)
             {
-                const u32 Sum = Src[(Y0 * SrcWidth + X0) * 4 + C] + Src[(Y0 * SrcWidth + X1) * 4 + C] + Src[(Y1 * SrcWidth + X0) * 4 + C] + Src[(Y1 * SrcWidth + X1) * 4 + C];
+                const u32 Sum = Src[(Y0 * SrcWidth + X0) * 4 + C] + Src[(Y0 * SrcWidth + X1) * 4 + C] + Src[(Y1 * SrcWidth + X0) * 4 + C] +
+                    Src[(Y1 * SrcWidth + X1) * 4 + C];
                 Dst[(Y * DstWidth + X) * 4 + C] = (u8)((Sum + 2) / 4);
             }
         }
