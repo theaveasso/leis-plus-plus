@@ -11,14 +11,13 @@ include(LeisShaders)
 include(LeisCompiler)
 include(LeisDependencies)
 
-option(LEIS_BUILD_EXAMPLES  "Build LEIS examples" OFF)
+option(LEIS_BUILD_EXAMPLES "Build LEIS examples" ON)
 
 add_subdirectory(base)
 add_subdirectory(platform)
 add_subdirectory(leis)
 add_subdirectory(leis2d)
-
-add_subdirectory(game)
+add_subdirectory(leis3d)
 
 if(LEIS_BUILD_EXAMPLES)
     add_subdirectory(examples)
