@@ -137,7 +137,7 @@ struct texture_desc
     u32 Width = 0;
     u32 Height = 0;
     format Format = format::FORMAT_UNDEFINED;
-    texture_usage Usage = texture_usage::TEXTURE_USAGE_SAMPLED;
+    texture_usage Usage = texture_usage::TEXTURE_USAGE_NONE;
     u32 MipLevels = 1;
     const char *DebugName = nullptr;
 };

@@ -22,7 +22,8 @@ struct app
     leis::command_pool *Pools[FRAMES_IN_FLIGHT] = {};
     leis::timeline_point Completion = {};
     leis::pso *GraphicsPipeline = nullptr;
-
+    leis::resource_descriptor_heap *ResourceHeap = nullptr;
+    leis::texture *Depth = nullptr;
     leis::input Input = {};
     mouse_state MouseState = {};
 };
@@ -79,9 +80,10 @@ int main()
     leis::gpu_cpu_range<u32> Indices = leis::Allocate<u32>(&App.Heap, &Offset, (u32)Model.Indices.size());
     memcpy(Indices.Cpu, Model.Indices.data(), Model.Indices.size() * sizeof(u32));
 
-    draw_args Args = {.MVP = float4x4(1.0f), .VerticesPtr = Vertices.Gpu, .IndicesPtr = Indices.Gpu};
+    // draw_args Args = {.MVP = float4x4(1.0f), .VerticesPtr = Vertices.Gpu, .IndicesPtr = Indices.Gpu};
     orbit_camera Camera = {};
 
+    int RTWidth = 0, RTHeight = 0;
     while(!leis::WindowShouldClose(App.Window))
     {
         leis::PumpEvents(App.Window, &App.Input);
@@ -97,6 +99,23 @@ int main()
         leis::GetSwapchainExtent(App.Device, &Width, &Height);
         f32 Aspect = (f32)Width / (f32)Height;
 
+        if(!App.Depth || RTWidth != Width || RTHeight != Height)
+        {
+            leis::WaitIdle(App.Device);
+            leis::DestroyTexture(App.Depth);
+            leis::texture_desc DepthDesc = {
+                .Width = (u32)Width,
+                .Height = (u32)Height,
+                .Format = leis::format::FORMAT_D32_FLOAT,
+                .Usage = leis::texture_usage::TEXTURE_USAGE_DEPTH_TARGET,
+            };
+            App.Depth = leis::CreateTexture(Command, &DepthDesc);
+
+            RTWidth = Width;
+            RTHeight = Height;
+        }
+        leis::BindResourceDescriptorHeap(Command, App.ResourceHeap);
+
         f32 CX, CY;
         leis::PollCursorPosition(App.Window, &CX, &CY);
         const float2 MouseDelta = UpdateMouse(App.MouseState, float2(CX, CY));
@@ -105,7 +124,7 @@ int main()
         float4x4 View = GetOrbitCameraView(Camera);
         float4x4 Proj = glm::perspective(glm::radians(60.0f), Aspect, 0.1f, 100.0f);
 
-        leis::rendering_desc RenderingDesc = {.Colors = {{.Clear = {0.0f, 0.0f, 0.0f, 1.0f}}}};
+        leis::rendering_desc RenderingDesc = {.Colors = {{.Clear = {0.0f, 0.0f, 0.0f, 1.0f}}}, .Depth = {.Target = App.Depth}};
         leis::BeginRendering(Command, &RenderingDesc);
         leis::BindPSO(Command, App.GraphicsPipeline);
         for(const submesh &Sub : Model.Submeshes)
@@ -144,6 +163,8 @@ static bool CreateApp(const app_desc *Desc, app *App)
         if(App->Pools[I] = leis::CreateCommandPool(App->Device); !App->Pools[I]) return false;
     }
 
+    if(App->ResourceHeap = leis::CreateResourceDescriptorHeap(App->Device, 8); !App->ResourceHeap) return false;
+
     if(App->Completion.Semaphore = leis::CreateTimelineSemaphore(App->Device); !App->Completion.Semaphore) return false;
 
     leis::graphics_pso_desc GraphicsDesc = {
@@ -151,6 +172,8 @@ static bool CreateApp(const app_desc *Desc, app *App)
         .FragmentSpv = leis::ReadSpv("viewer.frag.spv"),
         .ColorFormats = {leis::GetSwapchainFormat(App->Device)},
         .ColorCount = 1,
+        .EnableDepthTest = true,
+        .DepthFormat = leis::format::FORMAT_D32_FLOAT,
     };
     if(App->GraphicsPipeline = leis::CreateGraphicsPSO(App->Device, &GraphicsDesc); !App->GraphicsPipeline) return false;
 
@@ -161,8 +184,10 @@ static void DestroyApp(app *App)
 {
     if(!App) return;
     if(App->Device) leis::WaitIdle(App->Device);
+    if(App->Depth) leis::DestroyTexture(App->Depth);
     if(App->GraphicsPipeline) leis::DestroyPSO(App->GraphicsPipeline);
     if(App->Completion.Semaphore) leis::DestroyTimelineSemaphore(App->Completion.Semaphore);
+    if(App->ResourceHeap) leis::DestroyResourceDescriptorHeap(App->ResourceHeap);
     for(u32 I = 0; I < FRAMES_IN_FLIGHT; ++I)
     {
         if(App->Pools[I]) leis::DestroyCommandPool(App->Pools[I]);
@@ -222,7 +247,7 @@ static void AppendPrimitive(model *Model, const cgltf_primitive *Primitive, cons
     }
     else
     {
-        for(cgltf_size I = 0; I < Primitive->indices->count; ++I) Model->Indices.push_back((u32)I);
+        for(cgltf_size I = 0; I < PositionAccessor->count; ++I) Model->Indices.push_back((u32)I);
     }
     Model->Submeshes.push_back({.FirstIndex = FirstIndex, .IndexCount = u32(Model->Indices.size()) - FirstIndex, .VertexOffset = VertexOffset, .World = World});
 }
