@@ -382,6 +382,19 @@ void AssertVK(VkResult Result)
     assert(Result == VK_SUCCESS);
 }
 
+void SetName(const device *Device, VkObjectType Type, u64 Handle, const char *Name)
+{
+    const vkb::DispatchTable &Fn = Device->DispatchTable;
+    if(!Name || !Fn.fp_vkSetDebugUtilsObjectNameEXT) return;
+    const VkDebugUtilsObjectNameInfoEXT Info = {
+        .sType = VK_STRUCTURE_TYPE_DEBUG_UTILS_OBJECT_NAME_INFO_EXT,
+        .objectType = Type,
+        .objectHandle = Handle,
+        .pObjectName = Name,
+    };
+    Fn.setDebugUtilsObjectNameEXT(&Info);
+}
+
 #if !defined(NDEBUG)
 VKAPI_ATTR VkBool32 VKAPI_CALL DebugCallback(
     VkDebugUtilsMessageSeverityFlagBitsEXT Severity, VkDebugUtilsMessageTypeFlagsEXT, const VkDebugUtilsMessengerCallbackDataEXT *CallbackData, void *)
@@ -706,7 +719,13 @@ device *InitDevice(const device_desc *Desc)
         .enable_extension(VK_KHR_SURFACE_MAINTENANCE_1_EXTENSION_NAME)
         .require_api_version(1, 4, 0);
 #if !defined(NDEBUG)
-    if(Desc->EnableValidation) InstanceBuilder.request_validation_layers().set_debug_callback(DebugCallback);
+    if(Desc->EnableValidation)
+    {
+        InstanceBuilder //
+            .enable_extension(VK_EXT_DEBUG_UTILS_EXTENSION_NAME)
+            .request_validation_layers()
+            .set_debug_callback(DebugCallback);
+    }
 #else
     if(Desc->EnableValidation) InstanceBuilder.request_validation_layers();
 #endif
@@ -1077,6 +1096,8 @@ pso *CreateGraphicsPSO(device *Device, const graphics_pso_desc *Desc)
         delete PSO;
         return nullptr;
     }
+    SetName(Device, VK_OBJECT_TYPE_SHADER_EXT, (u64)PSO->Shaders[0], Desc->DebugName ? Desc->DebugName : "VertexShader");
+    SetName(Device, VK_OBJECT_TYPE_SHADER_EXT, (u64)PSO->Shaders[1], Desc->DebugName ? Desc->DebugName : "FragmentShader");
     return PSO;
 }
 
@@ -1111,6 +1132,7 @@ pso *CreateComputePSO(device *Device, const compute_pso_desc *Desc)
         delete PSO;
         return nullptr;
     }
+    SetName(Device, VK_OBJECT_TYPE_SHADER_EXT, (u64)PSO->Shaders[0], Desc->DebugName ? Desc->DebugName : "ComputeShader");
     return PSO;
 }
 
@@ -1122,7 +1144,7 @@ void DestroyPSO(pso *PSO)
     delete PSO;
 }
 
-gpu_heap CreateGpuHeap(device *Device, u64 Size)
+gpu_heap CreateGpuHeap(device *Device, u64 Size, const char *DebugName)
 {
     if(Size == 0) return {};
     gpu_heap Heap = {.Owner = new gpu_heap_owner{.State = Device, .Backing = {}}};
@@ -1132,6 +1154,7 @@ gpu_heap CreateGpuHeap(device *Device, u64 Size)
         return {};
     }
     const backing_buffer &BackingBuffer = Heap.Owner->Backing;
+    SetName(Device, VK_OBJECT_TYPE_BUFFER, (u64)Heap.Owner->Backing.Handle, DebugName ? DebugName : "GpuHeap");
     Heap.Range = {.Cpu = (u8 *)BackingBuffer.Mapped, .Gpu = (u8 *)(umm)BackingBuffer.Address, .Count = Size};
     return Heap;
 }
@@ -1195,6 +1218,8 @@ texture *CreateTexture(command_buffer *Commands, const texture_desc *Desc)
         DestroyTexture(Texture);
         return nullptr;
     }
+    SetName(Device, VK_OBJECT_TYPE_IMAGE_VIEW, (u64)Texture->View, Desc->DebugName ? Desc->DebugName : "TextureView");
+    SetName(Device, VK_OBJECT_TYPE_IMAGE, (u64)Texture->Image, Desc->DebugName ? Desc->DebugName : "TextureImage");
     return Texture;
 }
 
@@ -1365,6 +1390,21 @@ void EndCommands(command_buffer *Commands)
     }
     AssertVK(Fn.endCommandBuffer(Commands->Handle));
     Commands->Ended = true;
+}
+
+void PushMarker(command_buffer *Commands, const char *Name)
+{
+    const vkb::DispatchTable &Fn = Commands->State->DispatchTable;
+    if(!Fn.fp_vkCmdBeginDebugUtilsLabelEXT) return;
+    const VkDebugUtilsLabelEXT Info = {.sType = VK_STRUCTURE_TYPE_DEBUG_UTILS_LABEL_EXT, .pLabelName = Name};
+    Fn.cmdBeginDebugUtilsLabelEXT(Commands->Handle, &Info);
+}
+
+void PopMarker(command_buffer *Commands)
+{
+    const vkb::DispatchTable &Fn = Commands->State->DispatchTable;
+    if(!Fn.fp_vkCmdEndDebugUtilsLabelEXT) return;
+    Fn.cmdEndDebugUtilsLabelEXT(Commands->Handle);
 }
 
 void BeginRendering(command_buffer *Commands, const rendering_desc *Desc)

@@ -123,11 +123,13 @@ struct graphics_pso_desc
     bool EnableDepthTest = false;
     format DepthFormat = format::FORMAT_UNDEFINED;
     blend_mode BlendMode = blend_mode::BLEND_MODE_OPAQUE;
+    const char *DebugName;
 };
 
 struct compute_pso_desc
 {
     std::vector<u32> ComputeSpv;
+    const char *DebugName;
 };
 
 struct texture_desc
@@ -137,6 +139,7 @@ struct texture_desc
     format Format = format::FORMAT_UNDEFINED;
     texture_usage Usage = texture_usage::TEXTURE_USAGE_SAMPLED;
     u32 MipLevels = 1;
+    const char *DebugName;
 };
 
 struct sampler_desc
@@ -206,7 +209,7 @@ void WaitTimeline(timeline_point Point);
 [[nodiscard]] pso *CreateComputePSO(device *Device, const compute_pso_desc *Desc);
 void DestroyPSO(pso *PSO);
 
-[[nodiscard]] gpu_heap CreateGpuHeap(device *Device, u64 Size);
+[[nodiscard]] gpu_heap CreateGpuHeap(device *Device, u64 Size, const char *DebugName = nullptr);
 void DestroyGpuHeap(gpu_heap *Heap);
 
 [[nodiscard]] texture *CreateTexture(command_buffer *Commands, const texture_desc *Desc);
@@ -242,6 +245,9 @@ void SubmitAndPresent(const submit_desc *Desc);
 
 [[nodiscard]] command_buffer *BeginCommands(command_pool *Pool);
 void EndCommands(command_buffer *Commands);
+
+void PushMarker(command_buffer *Commands, const char *Name);
+void PopMarker(command_buffer *Commands);
 
 void BeginRendering(command_buffer *Commands, const rendering_desc *Desc);
 void EndRendering(command_buffer *Commands);
