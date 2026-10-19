@@ -1,11 +1,10 @@
 #include "leis/leis.h"
 #include "leis/math.h"
+#include "leis/utils.h"
 
 #include <cassert>
 #include <cstdio>
-#include <format>
 #include <vector>
-#include <vulkan/vulkan_core.h>
 
 // clang-format off
 #define VK_USE_PLATFORM_WIN32_KHR
@@ -47,6 +46,15 @@ struct present_context
     bool PresentPending = false;
 };
 
+struct backing_buffer
+{
+    VkBuffer Handle = VK_NULL_HANDLE;
+    VkDeviceMemory DeviceMemory = VK_NULL_HANDLE;
+    VkDeviceSize Size = 0;
+    void *Mapped = nullptr;
+    VkDeviceAddress Address = 0;
+};
+
 struct texture
 {
     device *State = nullptr;
@@ -59,21 +67,21 @@ struct texture
     VkDeviceMemory Memory = VK_NULL_HANDLE;
 };
 
-struct texture_descriptor_heap
+struct descriptor_heap_data
 {
     device *State = nullptr;
-    VkDescriptorPool Pool = VK_NULL_HANDLE;
-    VkDescriptorSet Set = VK_NULL_HANDLE;
+    backing_buffer Buffer;
+    VkDeviceSize BindOffset = 0;
+    VkDeviceSize RangeSize = 0;
     u32 Capacity = 0;
 };
 
-struct sampler_descriptor_heap
+struct resource_descriptor_heap : descriptor_heap_data
 {
-    device *State = nullptr;
-    VkDescriptorPool Pool = VK_NULL_HANDLE;
-    VkDescriptorSet Set = VK_NULL_HANDLE;
-    u32 Capacity = 0;
-    VkSampler Samplers[MAX_SAMPLER_DESCRIPTORS] = {};
+};
+
+struct sampler_descriptor_heap : descriptor_heap_data
+{
 };
 
 struct heap_properties
@@ -84,14 +92,13 @@ struct heap_properties
     VkDeviceSize SamplerHeapMinReservedRange = 0;
     VkDeviceSize SampledImageSize = 0;
     VkDeviceSize SamplerSize = 0;
-    VkDeviceSize UniformBufferSize = 0;
-    VkDeviceSize StorageBufferSize = 0;
     VkDeviceSize ImageDescriptorAlignment = 0;
-    VkDeviceSize BufferDescriptorAlignment = 0;
     VkDeviceSize SamplerDescriptorAlignment = 0;
     VkDeviceSize MaxPushDataSize = 0;
-    u32 UniformBufferStride = 0;
     u32 SampledImageStride = 0;
+    u32 SamplerStride = 0;
+    u32 TextureBase = 0;
+    u32 SamplerBase = 0;
 };
 
 struct device
@@ -118,9 +125,7 @@ struct device
     present_context PresentContexts[MAX_SWAPCHAIN_IMAGE];
     u32 PresentContextCount = 0;
     u32 NextPresentContext = 0;
-    VkDescriptorSetLayout TextureDescriptorSetLayout = VK_NULL_HANDLE;
-    VkDescriptorSetLayout SamplerDescriptorSetLayout = VK_NULL_HANDLE;
-    VkPipelineLayout PipelineLayout = VK_NULL_HANDLE;
+    VkDescriptorSetAndBindingMappingEXT HeapMappings[2] = {};
 
     device() = default;
     device(const device &) = delete;
@@ -141,15 +146,6 @@ struct pso
     bool EnableDepthTest = false;
     format DepthFormat = format::FORMAT_UNDEFINED;
     blend_mode BlendMode = blend_mode::BLEND_MODE_OPAQUE;
-};
-
-struct backing_buffer
-{
-    VkBuffer Handle = VK_NULL_HANDLE;
-    VkDeviceMemory DeviceMemory = VK_NULL_HANDLE;
-    VkDeviceSize Size = 0;
-    void *Mapped = nullptr;
-    VkDeviceAddress Address = 0;
 };
 
 struct gpu_heap_owner
@@ -554,6 +550,8 @@ bool CreateBackingBuffer(const device *Device, VkDeviceSize Size, VkBufferUsageF
     VkMemoryRequirements Requirements = {};
     Fn.getBufferMemoryRequirements(Out.Handle, &Requirements);
 
+    assert(Requirements.memoryTypeBits & (1u << Device->HeapMemoryType));
+
     const VkMemoryAllocateFlagsInfo FlagsInfo = {
         .sType = VK_STRUCTURE_TYPE_MEMORY_ALLOCATE_FLAGS_INFO,
         .flags = VK_MEMORY_ALLOCATE_DEVICE_ADDRESS_BIT,
@@ -588,66 +586,13 @@ bool CreateBackingBuffer(const device *Device, VkDeviceSize Size, VkBufferUsageF
     return true;
 }
 
-VkDescriptorSetLayout CreateBindlessSetLayout(const device *Device, VkDescriptorType Type, u32 Count)
+void DestroyBackingBuffer(device *Device, backing_buffer *Buffer)
 {
+    if(!Buffer) return;
     const vkb::DispatchTable &Fn = Device->DispatchTable;
-    const VkDescriptorBindingFlags Flags = VK_DESCRIPTOR_BINDING_UPDATE_AFTER_BIND_BIT | VK_DESCRIPTOR_BINDING_PARTIALLY_BOUND_BIT;
-    const VkDescriptorSetLayoutBinding Binding = {
-        .binding = 0,
-        .descriptorType = Type,
-        .descriptorCount = Count,
-        .stageFlags = VK_SHADER_STAGE_ALL,
-    };
-    const VkDescriptorSetLayoutBindingFlagsCreateInfo BindingInfo = {
-        .sType = VK_STRUCTURE_TYPE_DESCRIPTOR_SET_LAYOUT_BINDING_FLAGS_CREATE_INFO,
-        .bindingCount = 1,
-        .pBindingFlags = &Flags,
-    };
-    const VkDescriptorSetLayoutCreateInfo SetInfo = {
-        .sType = VK_STRUCTURE_TYPE_DESCRIPTOR_SET_LAYOUT_CREATE_INFO,
-        .pNext = &BindingInfo,
-        .flags = VK_DESCRIPTOR_SET_LAYOUT_CREATE_UPDATE_AFTER_BIND_POOL_BIT,
-        .bindingCount = 1,
-        .pBindings = &Binding,
-    };
-    VkDescriptorSetLayout SetLayout = VK_NULL_HANDLE;
-    if(const VkResult Ret = Fn.createDescriptorSetLayout(&SetInfo, nullptr, &SetLayout); Ret != VK_SUCCESS)
-    {
-        fprintf(stderr, "leis: CreateBindlessSetLayout: createDescriptorSetLayout failed: %s\n", ToString(Ret));
-        return VK_NULL_HANDLE;
-    }
-    return SetLayout;
-}
-
-bool CreateBindlessPoolAndSet(
-    const device *Device, VkDescriptorType Type, u32 Count, VkDescriptorSetLayout Layout, VkDescriptorPool *OutPool, VkDescriptorSet *OutSet)
-{
-    const vkb::DispatchTable &Fn = Device->DispatchTable;
-    const VkDescriptorPoolSize PoolSize = {.type = Type, .descriptorCount = Count};
-    const VkDescriptorPoolCreateInfo PoolInfo = {
-        .sType = VK_STRUCTURE_TYPE_DESCRIPTOR_POOL_CREATE_INFO,
-        .flags = VK_DESCRIPTOR_POOL_CREATE_UPDATE_AFTER_BIND_BIT,
-        .maxSets = 1,
-        .poolSizeCount = 1,
-        .pPoolSizes = &PoolSize,
-    };
-    if(const VkResult Ret = Fn.createDescriptorPool(&PoolInfo, nullptr, OutPool); Ret != VK_SUCCESS)
-    {
-        fprintf(stderr, "leis: CreateBindlessPoolAndSet: createDescriptorPool failed: %s\n", ToString(Ret));
-        return false;
-    }
-    const VkDescriptorSetAllocateInfo AllocateInfo = {
-        .sType = VK_STRUCTURE_TYPE_DESCRIPTOR_SET_ALLOCATE_INFO,
-        .descriptorPool = *OutPool,
-        .descriptorSetCount = 1,
-        .pSetLayouts = &Layout,
-    };
-    if(const VkResult Ret = Fn.allocateDescriptorSets(&AllocateInfo, OutSet); Ret != VK_SUCCESS)
-    {
-        fprintf(stderr, "leis: CreateBindlessPoolAndSet: allocateDescriptorSets failed: %s\n", ToString(Ret));
-        return false;
-    }
-    return true;
+    if(Buffer->Mapped) Fn.unmapMemory(Buffer->DeviceMemory);
+    Fn.destroyBuffer(Buffer->Handle, nullptr);
+    Fn.freeMemory(Buffer->DeviceMemory, nullptr);
 }
 
 void SubmitCommands(const submit_desc *Desc, VkSemaphore Wait, VkSemaphore Signal)
@@ -704,7 +649,8 @@ void PushRoot(const command_buffer *Commands, const void *Root, u32 RootSize)
     assert(Root && RootSize % 4 == 0 && RootSize <= MAX_ROOT_SIZE);
     const device *Device = Commands->State;
     const vkb::DispatchTable &Fn = Device->DispatchTable;
-    Fn.cmdPushConstants(Commands->Handle, Device->PipelineLayout, VK_SHADER_STAGE_ALL, 0, RootSize, Root);
+    const VkPushDataInfoEXT Info = {.sType = VK_STRUCTURE_TYPE_PUSH_DATA_INFO_EXT, .offset = 0, .data = {.address = Root, .size = RootSize}};
+    Fn.cmdPushDataEXT(Commands->Handle, &Info);
 }
 
 } // namespace
@@ -715,9 +661,6 @@ device::~device()
     {
         WaitIdle(this);
         const vkb::DispatchTable &Fn = DispatchTable;
-        Fn.destroyPipelineLayout(PipelineLayout, nullptr);
-        Fn.destroyDescriptorSetLayout(TextureDescriptorSetLayout, nullptr);
-        Fn.destroyDescriptorSetLayout(SamplerDescriptorSetLayout, nullptr);
         for(u32 Index = 0; Index < PresentContextCount; ++Index)
         {
             const present_context &Ctx = PresentContexts[Index];
@@ -795,7 +738,7 @@ device *InitDevice(const device_desc *Desc)
 
     vkb::PhysicalDeviceSelector PhysicalDeviceSelector(Device->Instance);
     PhysicalDeviceSelector //
-        .set_minimum_version(1, 3)
+        .set_minimum_version(1, 4)
         .prefer_gpu_device_type(vkb::PreferredDeviceType::discrete)
         .set_surface(Device->Surface)
         .add_required_extensions(std::size(REQUIRED_DEVICE_EXTENSIONS), REQUIRED_DEVICE_EXTENSIONS)
@@ -806,7 +749,8 @@ device *InitDevice(const device_desc *Desc)
         .add_required_extension_features(REQUIRED_DESCRIPTOR_HEAPS)
         .set_required_features_11(REQUIRED_FEATURES_11)
         .set_required_features_12(REQUIRED_FEATURES_12)
-        .set_required_features_13(REQUIRED_FEATURES_13);
+        .set_required_features_13(REQUIRED_FEATURES_13)
+        .set_required_features_14(REQUIRED_FEATURES_14);
     auto PhysicalDeviceRet = PhysicalDeviceSelector.select();
     if(!PhysicalDeviceRet.has_value())
     {
@@ -831,7 +775,7 @@ device *InitDevice(const device_desc *Desc)
         .sType = VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_DESCRIPTOR_HEAP_PROPERTIES_EXT,
     };
     VkPhysicalDeviceShaderObjectPropertiesEXT ShaderObjectProperties = {
-        .sType = VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_SHADER_OBJECT_FEATURES_EXT,
+        .sType = VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_SHADER_OBJECT_PROPERTIES_EXT,
         .pNext = &HeapProperties,
     };
     VkPhysicalDeviceProperties2 Properties = {
@@ -848,12 +792,35 @@ device *InitDevice(const device_desc *Desc)
         .SamplerHeapMinReservedRange = HeapProperties.minSamplerHeapReservedRange,
         .SampledImageSize = InstFn.getPhysicalDeviceDescriptorSizeEXT(PhysicalDevice, VK_DESCRIPTOR_TYPE_SAMPLED_IMAGE),
         .SamplerSize = InstFn.getPhysicalDeviceDescriptorSizeEXT(PhysicalDevice, VK_DESCRIPTOR_TYPE_SAMPLER),
-        .UniformBufferSize = InstFn.getPhysicalDeviceDescriptorSizeEXT(PhysicalDevice, VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER),
-        .StorageBufferSize = InstFn.getPhysicalDeviceDescriptorSizeEXT(PhysicalDevice, VK_DESCRIPTOR_TYPE_STORAGE_BUFFER),
         .ImageDescriptorAlignment = HeapProperties.imageDescriptorAlignment,
-        .BufferDescriptorAlignment = HeapProperties.bufferDescriptorAlignment,
         .SamplerDescriptorAlignment = HeapProperties.samplerDescriptorAlignment,
         .MaxPushDataSize = HeapProperties.maxPushDataSize,
+    };
+    Device->HeapProperties.SampledImageStride = (u32)detail::AlignUp(Device->HeapProperties.SampledImageSize, Device->HeapProperties.ImageDescriptorAlignment);
+    Device->HeapProperties.SamplerStride = (u32)detail::AlignUp(Device->HeapProperties.SamplerSize, Device->HeapProperties.SamplerDescriptorAlignment);
+    Device->HeapProperties.TextureBase =
+        (u32)detail::AlignUp(Device->HeapProperties.ResourceHeapMinReservedRange, Device->HeapProperties.ImageDescriptorAlignment);
+    Device->HeapProperties.SamplerBase =
+        (u32)detail::AlignUp(Device->HeapProperties.SamplerHeapMinReservedRange, Device->HeapProperties.SamplerDescriptorAlignment);
+    assert(MAX_ROOT_SIZE <= Device->HeapProperties.MaxPushDataSize);
+
+    Device->HeapMappings[0] = {
+        .sType = VK_STRUCTURE_TYPE_DESCRIPTOR_SET_AND_BINDING_MAPPING_EXT,
+        .descriptorSet = TEXTURE_SET,
+        .firstBinding = 0,
+        .bindingCount = 1,
+        .resourceMask = VK_SPIRV_RESOURCE_TYPE_SAMPLED_IMAGE_BIT_EXT,
+        .source = VK_DESCRIPTOR_MAPPING_SOURCE_HEAP_WITH_CONSTANT_OFFSET_EXT,
+        .sourceData = {.constantOffset = {.heapOffset = Device->HeapProperties.TextureBase, .heapArrayStride = Device->HeapProperties.SampledImageStride}},
+    };
+    Device->HeapMappings[1] = {
+        .sType = VK_STRUCTURE_TYPE_DESCRIPTOR_SET_AND_BINDING_MAPPING_EXT,
+        .descriptorSet = SAMPLER_SET,
+        .firstBinding = 0,
+        .bindingCount = 1,
+        .resourceMask = VK_SPIRV_RESOURCE_TYPE_SAMPLER_BIT_EXT,
+        .source = VK_DESCRIPTOR_MAPPING_SOURCE_HEAP_WITH_CONSTANT_OFFSET_EXT,
+        .sourceData = {.constantOffset = {.heapOffset = Device->HeapProperties.SamplerBase, .heapArrayStride = Device->HeapProperties.SamplerStride}},
     };
 
     vkb::DeviceBuilder DeviceBuilder(Device->PhysicalDevice);
@@ -931,27 +898,6 @@ device *InitDevice(const device_desc *Desc)
             fprintf(stderr, "leis: InitDevice: createFence failed: %s\n", ToString(Ret));
             return AbortDeviceInit(Device);
         }
-    }
-
-    Device->TextureDescriptorSetLayout = CreateBindlessSetLayout(Device, VK_DESCRIPTOR_TYPE_SAMPLED_IMAGE, MAX_TEXTURE_DESCRIPTORS);
-    Device->SamplerDescriptorSetLayout = CreateBindlessSetLayout(Device, VK_DESCRIPTOR_TYPE_SAMPLER, MAX_SAMPLER_DESCRIPTORS);
-    if(Device->TextureDescriptorSetLayout == VK_NULL_HANDLE || Device->SamplerDescriptorSetLayout == VK_NULL_HANDLE) return AbortDeviceInit(Device);
-
-    const VkPushConstantRange RootRange = {.stageFlags = VK_SHADER_STAGE_ALL, .offset = 0, .size = MAX_ROOT_SIZE};
-    VkDescriptorSetLayout SetLayouts[2] = {};
-    SetLayouts[TEXTURE_SET] = Device->TextureDescriptorSetLayout;
-    SetLayouts[SAMPLER_SET] = Device->SamplerDescriptorSetLayout;
-    const VkPipelineLayoutCreateInfo LayoutInfo = {
-        .sType = VK_STRUCTURE_TYPE_PIPELINE_LAYOUT_CREATE_INFO,
-        .setLayoutCount = std::size(SetLayouts),
-        .pSetLayouts = SetLayouts,
-        .pushConstantRangeCount = 1,
-        .pPushConstantRanges = &RootRange,
-    };
-    if(const VkResult Ret = Fn.createPipelineLayout(&LayoutInfo, nullptr, &Device->PipelineLayout); Ret != VK_SUCCESS)
-    {
-        fprintf(stderr, "leis: InitDevice: createPipelineLayout failed: %s\n", ToString(Ret));
-        return AbortDeviceInit(Device);
     }
 
     return Device;
@@ -1085,38 +1031,34 @@ pso *CreateGraphicsPSO(device *Device, const graphics_pso_desc *Desc)
 {
     const vkb::DispatchTable &Fn = Device->DispatchTable;
 
-    const VkPushConstantRange RootRange = {.stageFlags = VK_SHADER_STAGE_ALL, .offset = 0, .size = MAX_ROOT_SIZE};
-    VkDescriptorSetLayout SetLayouts[2] = {};
-    SetLayouts[TEXTURE_SET] = Device->TextureDescriptorSetLayout;
-    SetLayouts[SAMPLER_SET] = Device->SamplerDescriptorSetLayout;
+    const VkShaderDescriptorSetAndBindingMappingInfoEXT MappingInfo = {
+        .sType = VK_STRUCTURE_TYPE_SHADER_DESCRIPTOR_SET_AND_BINDING_MAPPING_INFO_EXT,
+        .mappingCount = (u32)std::size(Device->HeapMappings),
+        .pMappings = Device->HeapMappings,
+    };
+    const VkShaderCreateFlagsEXT Flags = VK_SHADER_CREATE_LINK_STAGE_BIT_EXT | VK_SHADER_CREATE_DESCRIPTOR_HEAP_BIT_EXT;
 
     const VkShaderCreateInfoEXT Infos[2] = {
         {
             .sType = VK_STRUCTURE_TYPE_SHADER_CREATE_INFO_EXT,
-            .flags = VK_SHADER_CREATE_LINK_STAGE_BIT_EXT,
+            .pNext = &MappingInfo,
+            .flags = Flags,
             .stage = VK_SHADER_STAGE_VERTEX_BIT,
             .nextStage = VK_SHADER_STAGE_FRAGMENT_BIT,
             .codeType = VK_SHADER_CODE_TYPE_SPIRV_EXT,
             .codeSize = Desc->VertexSpv.size() * sizeof(u32),
             .pCode = Desc->VertexSpv.data(),
             .pName = "VertMain",
-            .setLayoutCount = std::size(SetLayouts),
-            .pSetLayouts = SetLayouts,
-            .pushConstantRangeCount = 1,
-            .pPushConstantRanges = &RootRange,
         },
         {
             .sType = VK_STRUCTURE_TYPE_SHADER_CREATE_INFO_EXT,
-            .flags = VK_SHADER_CREATE_LINK_STAGE_BIT_EXT,
+            .pNext = &MappingInfo,
+            .flags = Flags,
             .stage = VK_SHADER_STAGE_FRAGMENT_BIT,
             .codeType = VK_SHADER_CODE_TYPE_SPIRV_EXT,
             .codeSize = Desc->FragmentSpv.size() * sizeof(u32),
             .pCode = Desc->FragmentSpv.data(),
             .pName = "FragMain",
-            .setLayoutCount = std::size(SetLayouts),
-            .pSetLayouts = SetLayouts,
-            .pushConstantRangeCount = 1,
-            .pPushConstantRanges = &RootRange,
         },
     };
 
@@ -1142,24 +1084,23 @@ pso *CreateComputePSO(device *Device, const compute_pso_desc *Desc)
 {
     const vkb::DispatchTable &Fn = Device->DispatchTable;
 
-    const VkPushConstantRange RootRange = {.stageFlags = VK_SHADER_STAGE_ALL, .offset = 0, .size = MAX_ROOT_SIZE};
-    VkDescriptorSetLayout SetLayouts[2] = {};
-    SetLayouts[TEXTURE_SET] = Device->TextureDescriptorSetLayout;
-    SetLayouts[SAMPLER_SET] = Device->SamplerDescriptorSetLayout;
+    const VkShaderDescriptorSetAndBindingMappingInfoEXT MappingInfo = {
+        .sType = VK_STRUCTURE_TYPE_SHADER_DESCRIPTOR_SET_AND_BINDING_MAPPING_INFO_EXT,
+        .mappingCount = (u32)std::size(Device->HeapMappings),
+        .pMappings = Device->HeapMappings,
+    };
+    const VkShaderCreateFlagsEXT Flags = VK_SHADER_CREATE_LINK_STAGE_BIT_EXT | VK_SHADER_CREATE_DESCRIPTOR_HEAP_BIT_EXT;
 
     const VkShaderCreateInfoEXT Infos[2] = {
         {
             .sType = VK_STRUCTURE_TYPE_SHADER_CREATE_INFO_EXT,
-            .flags = VK_SHADER_CREATE_LINK_STAGE_BIT_EXT,
+            .pNext = &MappingInfo,
+            .flags = Flags,
             .stage = VK_SHADER_STAGE_COMPUTE_BIT,
             .codeType = VK_SHADER_CODE_TYPE_SPIRV_EXT,
             .codeSize = Desc->ComputeSpv.size() * sizeof(u32),
             .pCode = Desc->ComputeSpv.data(),
             .pName = "CompMain",
-            .setLayoutCount = std::size(SetLayouts),
-            .pSetLayouts = SetLayouts,
-            .pushConstantRangeCount = 1,
-            .pPushConstantRanges = &RootRange,
         },
     };
 
@@ -1198,11 +1139,7 @@ gpu_heap CreateGpuHeap(device *Device, u64 Size)
 void DestroyGpuHeap(gpu_heap *Heap)
 {
     if(!Heap->Owner) return;
-    const vkb::DispatchTable &Fn = Heap->Owner->State->DispatchTable;
-    const backing_buffer &Backing = Heap->Owner->Backing;
-    if(Backing.Mapped) Fn.unmapMemory(Backing.DeviceMemory);
-    Fn.destroyBuffer(Backing.Handle, nullptr);
-    Fn.freeMemory(Backing.DeviceMemory, nullptr);
+    DestroyBackingBuffer(Heap->Owner->State, &Heap->Owner->Backing);
     delete Heap->Owner;
     *Heap = {};
 }
@@ -1271,74 +1208,94 @@ void DestroyTexture(texture *Texture)
     delete Texture;
 }
 
-texture_descriptor_heap *CreateTextureDescriptorHeap(device *Device, u32 Capacity)
+[[nodiscard]] resource_descriptor_heap *CreateResourceDescriptorHeap(device *Device, u32 Capacity)
 {
     assert(Capacity > 0 && Capacity <= MAX_TEXTURE_DESCRIPTORS);
-    texture_descriptor_heap *Heap = new texture_descriptor_heap{.State = Device, .Capacity = Capacity};
-    if(!CreateBindlessPoolAndSet(
-           Device, VK_DESCRIPTOR_TYPE_SAMPLED_IMAGE, MAX_TEXTURE_DESCRIPTORS, Device->TextureDescriptorSetLayout, &Heap->Pool, &Heap->Set))
+    resource_descriptor_heap *Heap = new resource_descriptor_heap{};
+    VkBufferUsageFlags BufferFlags = VK_BUFFER_USAGE_DESCRIPTOR_HEAP_BIT_EXT | VK_BUFFER_USAGE_SHADER_DEVICE_ADDRESS_BIT;
+    const heap_properties &Props = Device->HeapProperties;
+    Heap->State = Device;
+    Heap->Capacity = Capacity;
+    Heap->RangeSize = Props.TextureBase + Capacity * Props.SampledImageStride;
+    const VkDeviceSize AllocSize = Heap->RangeSize + Props.ResourceHeapAlignment - 1;
+    if(!CreateBackingBuffer(Device, AllocSize, BufferFlags, Heap->Buffer))
     {
-        DestroyTextureDescriptorHeap(Heap);
+        fprintf(stderr, "leis: CreateResourceDescriptorHeap CreateBackingBuffer failed\n");
+        DestroyResourceDescriptorHeap(Heap);
         return nullptr;
     }
+    Heap->BindOffset = detail::AlignUp(Heap->Buffer.Address, Props.ResourceHeapAlignment) - Heap->Buffer.Address;
+    assert((Heap->Buffer.Address + Heap->BindOffset) % Props.ResourceHeapAlignment == 0);
     return Heap;
 }
 
-void DestroyTextureDescriptorHeap(texture_descriptor_heap *Heap)
-{
-    if(!Heap) return;
-    const vkb::DispatchTable &Fn = Heap->State->DispatchTable;
-    Fn.destroyDescriptorPool(Heap->Pool, nullptr);
-    delete Heap;
-}
-
-void WriteTextureDescriptor(texture_descriptor_heap *Heap, u32 Index, const texture *Texture)
-{
-    assert(Index < Heap->Capacity);
-    assert(Texture && Texture->View);
-    const vkb::DispatchTable &Fn = Heap->State->DispatchTable;
-    const VkDescriptorImageInfo ImageInfo = {.imageView = Texture->View, .imageLayout = VK_IMAGE_LAYOUT_GENERAL};
-    const VkWriteDescriptorSet Write = {
-        .sType = VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET,
-        .dstSet = Heap->Set,
-        .dstArrayElement = Index,
-        .descriptorCount = 1,
-        .descriptorType = VK_DESCRIPTOR_TYPE_SAMPLED_IMAGE,
-        .pImageInfo = &ImageInfo,
-    };
-    Fn.updateDescriptorSets(1, &Write, 0, nullptr);
-}
-
-sampler_descriptor_heap *CreateSamplerDescriptorHeap(device *Device, u32 Capacity)
+[[nodiscard]] sampler_descriptor_heap *CreateSamplerDescriptorHeap(device *Device, u32 Capacity)
 {
     assert(Capacity > 0 && Capacity <= MAX_SAMPLER_DESCRIPTORS);
-    sampler_descriptor_heap *Heap = new sampler_descriptor_heap{.State = Device, .Capacity = Capacity};
-    if(!CreateBindlessPoolAndSet(Device, VK_DESCRIPTOR_TYPE_SAMPLER, MAX_SAMPLER_DESCRIPTORS, Device->SamplerDescriptorSetLayout, &Heap->Pool, &Heap->Set))
+    sampler_descriptor_heap *Heap = new sampler_descriptor_heap{};
+    VkBufferUsageFlags BufferFlags = VK_BUFFER_USAGE_DESCRIPTOR_HEAP_BIT_EXT | VK_BUFFER_USAGE_SHADER_DEVICE_ADDRESS_BIT;
+    const heap_properties &Props = Device->HeapProperties;
+    Heap->State = Device;
+    Heap->Capacity = Capacity;
+    Heap->RangeSize = Props.SamplerBase + Capacity * Props.SamplerStride;
+    const VkDeviceSize AllocSize = Heap->RangeSize + Props.SamplerHeapAlignment - 1;
+    if(!CreateBackingBuffer(Device, AllocSize, BufferFlags, Heap->Buffer))
     {
+        fprintf(stderr, "leis: CreateSamplerDescriptorHeap CreateBackingBuffer failed\n");
         DestroySamplerDescriptorHeap(Heap);
         return nullptr;
     }
+    Heap->BindOffset = detail::AlignUp(Heap->Buffer.Address, Props.SamplerHeapAlignment) - Heap->Buffer.Address;
+    assert((Heap->Buffer.Address + Heap->BindOffset) % Props.SamplerHeapAlignment == 0);
     return Heap;
+}
+
+void DestroyResourceDescriptorHeap(resource_descriptor_heap *Heap)
+{
+    if(!Heap) return;
+    DestroyBackingBuffer(Heap->State, &Heap->Buffer);
+    delete Heap;
 }
 
 void DestroySamplerDescriptorHeap(sampler_descriptor_heap *Heap)
 {
     if(!Heap) return;
-    const vkb::DispatchTable &Fn = Heap->State->DispatchTable;
-    Fn.destroyDescriptorPool(Heap->Pool, nullptr);
-    for(u32 Index = 0; Index < MAX_SAMPLER_DESCRIPTORS; ++Index)
-    {
-        Fn.destroySampler(Heap->Samplers[Index], nullptr);
-    }
+    DestroyBackingBuffer(Heap->State, &Heap->Buffer);
     delete Heap;
+}
+
+void WriteResourceDescriptor(resource_descriptor_heap *Heap, u32 Index, const texture *Texture)
+{
+    assert(Index < Heap->Capacity);
+    assert(Texture && Texture->Image);
+    const vkb::DispatchTable &Fn = Heap->State->DispatchTable;
+    const VkImageViewCreateInfo ViewInfo = {
+        .sType = VK_STRUCTURE_TYPE_IMAGE_VIEW_CREATE_INFO,
+        .image = Texture->Image,
+        .viewType = VK_IMAGE_VIEW_TYPE_2D,
+        .format = ToVk(Texture->Format),
+        .subresourceRange = {.aspectMask = AspectOf(Texture->Format), .levelCount = Texture->MipLevels, .layerCount = 1},
+    };
+    const VkImageDescriptorInfoEXT ImageInfo = {
+        .sType = VK_STRUCTURE_TYPE_IMAGE_DESCRIPTOR_INFO_EXT,
+        .pView = &ViewInfo,
+        .layout = VK_IMAGE_LAYOUT_GENERAL,
+    };
+    const VkResourceDescriptorInfoEXT Info = {
+        .sType = VK_STRUCTURE_TYPE_RESOURCE_DESCRIPTOR_INFO_EXT,
+        .type = VK_DESCRIPTOR_TYPE_SAMPLED_IMAGE,
+        .data = {.pImage = &ImageInfo},
+    };
+    const heap_properties &Props = Heap->State->HeapProperties;
+    u8 *Slot = (u8 *)Heap->Buffer.Mapped + Heap->BindOffset + Props.TextureBase + (VkDeviceSize)Index * Props.SampledImageStride;
+    const VkHostAddressRangeEXT Descriptor = {.address = Slot, .size = (size_t)Props.SampledImageSize};
+    AssertVK(Fn.writeResourceDescriptorsEXT(1, &Info, &Descriptor));
 }
 
 void WriteSamplerDescriptor(sampler_descriptor_heap *Heap, u32 Index, const sampler_desc *Desc)
 {
     assert(Index < Heap->Capacity);
     const vkb::DispatchTable &Fn = Heap->State->DispatchTable;
-    Fn.destroySampler(Heap->Samplers[Index], nullptr);
-    Heap->Samplers[Index] = VK_NULL_HANDLE;
     const VkSamplerCreateInfo SamplerInfo = {
         .sType = VK_STRUCTURE_TYPE_SAMPLER_CREATE_INFO,
         .magFilter = ToVk(Desc->MagFilter),
@@ -1349,22 +1306,10 @@ void WriteSamplerDescriptor(sampler_descriptor_heap *Heap, u32 Index, const samp
         .addressModeW = ToVk(Desc->AddressW),
         .maxLod = VK_LOD_CLAMP_NONE,
     };
-    if(const VkResult Ret = Fn.createSampler(&SamplerInfo, nullptr, &Heap->Samplers[Index]); Ret != VK_SUCCESS)
-    {
-        fprintf(stderr, "leis: WriteSamplerDescriptor: createSampler failed: %s\n", ToString(Ret));
-        Heap->Samplers[Index] = VK_NULL_HANDLE;
-        return;
-    }
-    const VkDescriptorImageInfo ImageInfo = {.sampler = Heap->Samplers[Index]};
-    const VkWriteDescriptorSet Write = {
-        .sType = VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET,
-        .dstSet = Heap->Set,
-        .dstArrayElement = Index,
-        .descriptorCount = 1,
-        .descriptorType = VK_DESCRIPTOR_TYPE_SAMPLER,
-        .pImageInfo = &ImageInfo,
-    };
-    Fn.updateDescriptorSets(1, &Write, 0, nullptr);
+    const heap_properties &Props = Heap->State->HeapProperties;
+    u8 *Slot = (u8 *)Heap->Buffer.Mapped + Heap->BindOffset + Props.SamplerBase + (VkDeviceSize)Index * Props.SamplerStride;
+    const VkHostAddressRangeEXT Descriptor = {.address = Slot, .size = (size_t)Props.SamplerSize};
+    AssertVK(Fn.writeSamplerDescriptorsEXT(1, &SamplerInfo, &Descriptor));
 }
 
 command_buffer *BeginCommands(command_pool *Pool)
@@ -1487,7 +1432,7 @@ void BeginRendering(command_buffer *Commands, const rendering_desc *Desc)
     const VkViewport Viewport = {.width = (f32)Extent.width, .height = (f32)Extent.height, .maxDepth = 1};
     const VkRect2D Scissor = {.offset = {0, 0}, .extent = Extent};
     Fn.cmdSetViewportWithCount(Commands->Handle, 1, &Viewport);
-    Fn.cmdSetScissorWithCount(Commands->Handle, 2, &Scissor);
+    Fn.cmdSetScissorWithCount(Commands->Handle, 1, &Scissor);
 }
 
 void EndRendering(command_buffer *Commands)
@@ -1630,20 +1575,30 @@ void CopyMemoryToTexture(command_buffer *Commands, const gpu_heap *Heap, const v
     Fn.cmdCopyBufferToImage2(Commands->Handle, &Info);
 }
 
-void SetTextureDescriptorHeap(command_buffer *Commands, const texture_descriptor_heap *Heap)
+void BindResourceDescriptorHeap(command_buffer *Commands, const resource_descriptor_heap *Heap)
 {
     const device *Device = Commands->State;
     const vkb::DispatchTable &Fn = Device->DispatchTable;
-    Fn.cmdBindDescriptorSets(Commands->Handle, VK_PIPELINE_BIND_POINT_GRAPHICS, Device->PipelineLayout, TEXTURE_SET, 1, &Heap->Set, 0, nullptr);
-    Fn.cmdBindDescriptorSets(Commands->Handle, VK_PIPELINE_BIND_POINT_COMPUTE, Device->PipelineLayout, TEXTURE_SET, 1, &Heap->Set, 0, nullptr);
+    const VkBindHeapInfoEXT BindInfo = {
+        .sType = VK_STRUCTURE_TYPE_BIND_HEAP_INFO_EXT,
+        .heapRange = {.address = Heap->Buffer.Address + Heap->BindOffset, .size = Heap->RangeSize},
+        .reservedRangeOffset = 0,
+        .reservedRangeSize = Device->HeapProperties.ResourceHeapMinReservedRange,
+    };
+    Fn.cmdBindResourceHeapEXT(Commands->Handle, &BindInfo);
 }
 
-void SetSamplerDescriptorHeap(command_buffer *Commands, const sampler_descriptor_heap *Heap)
+void BindSamplerDescriptorHeap(command_buffer *Command, const sampler_descriptor_heap *Heap)
 {
-    const device *Device = Commands->State;
+    const device *Device = Command->State;
     const vkb::DispatchTable &Fn = Device->DispatchTable;
-    Fn.cmdBindDescriptorSets(Commands->Handle, VK_PIPELINE_BIND_POINT_GRAPHICS, Device->PipelineLayout, SAMPLER_SET, 1, &Heap->Set, 0, nullptr);
-    Fn.cmdBindDescriptorSets(Commands->Handle, VK_PIPELINE_BIND_POINT_COMPUTE, Device->PipelineLayout, SAMPLER_SET, 1, &Heap->Set, 0, nullptr);
+    const VkBindHeapInfoEXT BindInfo = {
+        .sType = VK_STRUCTURE_TYPE_BIND_HEAP_INFO_EXT,
+        .heapRange = {.address = Heap->Buffer.Address + Heap->BindOffset, .size = Heap->RangeSize},
+        .reservedRangeOffset = 0,
+        .reservedRangeSize = Device->HeapProperties.SamplerHeapMinReservedRange,
+    };
+    Fn.cmdBindSamplerHeapEXT(Command->Handle, &BindInfo);
 }
 
 bool Acquire(command_buffer *Commands)

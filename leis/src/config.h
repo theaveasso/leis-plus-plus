@@ -35,25 +35,22 @@ constexpr VkPhysicalDeviceVulkan11Features REQUIRED_FEATURES_11 = {
 
 constexpr VkPhysicalDeviceVulkan12Features REQUIRED_FEATURES_12 = {
     .sType = VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_VULKAN_1_2_FEATURES,
-    .descriptorIndexing = VK_TRUE,
     .shaderSampledImageArrayNonUniformIndexing = VK_TRUE,
-    .descriptorBindingSampledImageUpdateAfterBind = VK_TRUE,
-    .descriptorBindingPartiallyBound = VK_TRUE, // empty slots are legal
     .runtimeDescriptorArray = VK_TRUE, // Texture2D Textures[]
     .scalarBlockLayout = VK_TRUE, // C-like struct layout shared with Slang (-fvk-use-c-layout)
     .timelineSemaphore = VK_TRUE, // command buffer retirement
-    .bufferDeviceAddress = VK_TRUE, // GPU pointers in push constants
+    .bufferDeviceAddress = VK_TRUE, // GPU pointers in push data
 };
 
 constexpr VkPhysicalDeviceVulkan13Features REQUIRED_FEATURES_13 = {
     .sType = VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_VULKAN_1_3_FEATURES,
     .synchronization2 = VK_TRUE, // vkCmdPipelineBarrier2 / vkQueueSubmit2
-    .dynamicRendering = VK_TRUE, // no renderpasss
+    .dynamicRendering = VK_TRUE, // no renderpass
 };
 
 constexpr VkPhysicalDeviceVulkan14Features REQUIRED_FEATURES_14 = {
     .sType = VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_VULKAN_1_4_FEATURES,
-    .maintenance5 = VK_TRUE, //
+    .maintenance5 = VK_TRUE,
 };
 
 constexpr VkPhysicalDeviceSwapchainMaintenance1FeaturesKHR REQUIRED_SWAPCHAIN_MAINTENANCE_1 = {
@@ -68,7 +65,7 @@ constexpr VkPhysicalDeviceUnifiedImageLayoutsFeaturesKHR DESIRED_UNIFIED_IMAGE_L
 
 constexpr VkPhysicalDeviceShaderObjectFeaturesEXT REQUIRED_SHADER_OBJECT = {
     .sType = VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_SHADER_OBJECT_FEATURES_EXT,
-    .shaderObject = VK_TRUE, // allow un to bind shader objects directly instead of building a pipeline
+    .shaderObject = VK_TRUE, // allow us to bind shader objects directly instead of building a pipeline
 };
 
 constexpr VkPhysicalDeviceExtendedDynamicState3FeaturesEXT REQUIRED_EXTENDED_DYNAMIC_STATE3 = {
@@ -88,7 +85,7 @@ constexpr VkPhysicalDeviceVertexInputDynamicStateFeaturesEXT REQUIRED_VERTEX_INP
     .vertexInputDynamicState = VK_TRUE,
 };
 
-const VkPhysicalDeviceDescriptorHeapFeaturesEXT REQUIRED_DESCRIPTOR_HEAPS = {
+constexpr VkPhysicalDeviceDescriptorHeapFeaturesEXT REQUIRED_DESCRIPTOR_HEAPS = {
     .sType = VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_DESCRIPTOR_HEAP_FEATURES_EXT,
     .descriptorHeap = VK_TRUE,
 };

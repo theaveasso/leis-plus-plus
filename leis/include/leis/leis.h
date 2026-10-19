@@ -19,7 +19,7 @@ struct command_buffer;
 struct timeline_semaphore;
 struct gpu_heap_owner;
 struct texture;
-struct texture_descriptor_heap;
+struct resource_descriptor_heap;
 struct sampler_descriptor_heap;
 
 enum class format : u8
@@ -212,12 +212,12 @@ void DestroyGpuHeap(gpu_heap *Heap);
 [[nodiscard]] texture *CreateTexture(command_buffer *Commands, const texture_desc *Desc);
 void DestroyTexture(texture *Texture);
 
-[[nodiscard]] texture_descriptor_heap *CreateTextureDescriptorHeap(device *Device, u32 Capacity);
-void DestroyTextureDescriptorHeap(texture_descriptor_heap *Heap);
-void WriteTextureDescriptor(texture_descriptor_heap *Heap, u32 Index, const texture *Texture);
-
+[[nodiscard]] resource_descriptor_heap *CreateResourceDescriptorHeap(device *Device, u32 Capacity);
 [[nodiscard]] sampler_descriptor_heap *CreateSamplerDescriptorHeap(device *Device, u32 Capacity);
+void DestroyResourceDescriptorHeap(resource_descriptor_heap *Heap);
 void DestroySamplerDescriptorHeap(sampler_descriptor_heap *Heap);
+
+void WriteResourceDescriptor(resource_descriptor_heap *Heap, u32 Index, const texture *Texture);
 void WriteSamplerDescriptor(sampler_descriptor_heap *Heap, u32 Index, const sampler_desc *Desc);
 
 template<typename T>
@@ -251,11 +251,9 @@ void DrawIndirect(command_buffer *Commands, const void *Root, u32 RootSize, cons
 void Dispatch(command_buffer *Commands, const void *Root, u32 RootSize, u32 GroupCountX, u32 GroupCountY = 1, u32 GroupCountZ = 1);
 void DispatchIndirect(command_buffer *Commands, const void *Root, u32 RootSize, const gpu_heap *Heap, const void *ArgsGpu);
 void Barrier(command_buffer *Commands);
-
+void BindResourceDescriptorHeap(command_buffer *Commands, const resource_descriptor_heap *Heap);
+void BindSamplerDescriptorHeap(command_buffer *Commands, const sampler_descriptor_heap *Heap);
 void CopyMemoryToTexture(command_buffer *Commands, const gpu_heap *Heap, const void *SrcGpu, texture *Dst, u32 MipLevel = 0);
-
-void SetTextureDescriptorHeap(command_buffer *Commands, const texture_descriptor_heap *Heap);
-void SetSamplerDescriptorHeap(command_buffer *Commands, const sampler_descriptor_heap *Heap);
 
 template<typename T>
 void Draw(command_buffer *Commands, const T &Root, u32 VertexCount, u32 InstanceCount = 1, u32 FirstVertex = 0, u32 FirstInstance = 0)
