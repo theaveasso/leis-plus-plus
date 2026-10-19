@@ -20,7 +20,13 @@ constexpr VkMemoryPropertyFlags CPU_VISIBLE_REQUIRED = VK_MEMORY_PROPERTY_HOST_V
 constexpr VkMemoryPropertyFlags CPU_VISIBLE_PREFERRED = VK_MEMORY_PROPERTY_DEVICE_LOCAL_BIT;
 constexpr VkMemoryPropertyFlags GPU_VISIBLE_ONLY = VK_MEMORY_PROPERTY_DEVICE_LOCAL_BIT;
 
-constexpr const char *REQUIRED_DEVICE_EXTENSIONS[] = {VK_KHR_SWAPCHAIN_MAINTENANCE_1_EXTENSION_NAME};
+constexpr const char *REQUIRED_DEVICE_EXTENSIONS[] = {
+    VK_EXT_SHADER_OBJECT_EXTENSION_NAME,
+    VK_EXT_EXTENDED_DYNAMIC_STATE_3_EXTENSION_NAME,
+    VK_KHR_SWAPCHAIN_MAINTENANCE_1_EXTENSION_NAME,
+    VK_EXT_VERTEX_INPUT_DYNAMIC_STATE_EXTENSION_NAME,
+    VK_EXT_DESCRIPTOR_HEAP_EXTENSION_NAME,
+};
 
 constexpr VkPhysicalDeviceVulkan11Features REQUIRED_FEATURES_11 = {
     .sType = VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_VULKAN_1_1_FEATURES,
@@ -45,6 +51,11 @@ constexpr VkPhysicalDeviceVulkan13Features REQUIRED_FEATURES_13 = {
     .dynamicRendering = VK_TRUE, // no renderpasss
 };
 
+constexpr VkPhysicalDeviceVulkan14Features REQUIRED_FEATURES_14 = {
+    .sType = VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_VULKAN_1_4_FEATURES,
+    .maintenance5 = VK_TRUE, //
+};
+
 constexpr VkPhysicalDeviceSwapchainMaintenance1FeaturesKHR REQUIRED_SWAPCHAIN_MAINTENANCE_1 = {
     .sType = VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_SWAPCHAIN_MAINTENANCE_1_FEATURES_KHR,
     .swapchainMaintenance1 = VK_TRUE,
@@ -53,6 +64,33 @@ constexpr VkPhysicalDeviceSwapchainMaintenance1FeaturesKHR REQUIRED_SWAPCHAIN_MA
 constexpr VkPhysicalDeviceUnifiedImageLayoutsFeaturesKHR DESIRED_UNIFIED_IMAGE_LAYOUTS = {
     .sType = VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_UNIFIED_IMAGE_LAYOUTS_FEATURES_KHR,
     .unifiedImageLayouts = VK_TRUE, // allow a simpler layout, reducing the need to transition between certain specialized layouts.
+};
+
+constexpr VkPhysicalDeviceShaderObjectFeaturesEXT REQUIRED_SHADER_OBJECT = {
+    .sType = VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_SHADER_OBJECT_FEATURES_EXT,
+    .shaderObject = VK_TRUE, // allow un to bind shader objects directly instead of building a pipeline
+};
+
+constexpr VkPhysicalDeviceExtendedDynamicState3FeaturesEXT REQUIRED_EXTENDED_DYNAMIC_STATE3 = {
+    .sType = VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_EXTENDED_DYNAMIC_STATE_3_FEATURES_EXT,
+    .extendedDynamicState3DepthClampEnable = VK_TRUE,
+    .extendedDynamicState3PolygonMode = VK_TRUE,
+    .extendedDynamicState3RasterizationSamples = VK_TRUE,
+    .extendedDynamicState3SampleMask = VK_TRUE,
+    .extendedDynamicState3AlphaToCoverageEnable = VK_TRUE,
+    .extendedDynamicState3LogicOpEnable = VK_TRUE,
+    .extendedDynamicState3ColorBlendEnable = VK_TRUE,
+    .extendedDynamicState3ColorWriteMask = VK_TRUE,
+};
+
+constexpr VkPhysicalDeviceVertexInputDynamicStateFeaturesEXT REQUIRED_VERTEX_INPUT_DYNAMIC_STATE = {
+    .sType = VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_VERTEX_INPUT_DYNAMIC_STATE_FEATURES_EXT,
+    .vertexInputDynamicState = VK_TRUE,
+};
+
+const VkPhysicalDeviceDescriptorHeapFeaturesEXT REQUIRED_DESCRIPTOR_HEAPS = {
+    .sType = VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_DESCRIPTOR_HEAP_FEATURES_EXT,
+    .descriptorHeap = VK_TRUE,
 };
 
 } // namespace
