@@ -137,6 +137,7 @@ struct pso
     VkShaderStageFlagBits Stages[2] = {};
     u32 ShaderCount = 0;
 
+    u32 ColorCount = 1;
     bool EnableDepthTest = false;
     format DepthFormat = format::FORMAT_UNDEFINED;
     blend_mode BlendMode = blend_mode::BLEND_MODE_OPAQUE;
@@ -395,24 +396,6 @@ VKAPI_ATTR VkBool32 VKAPI_CALL DebugCallback(
 }
 #endif
 
-// VkShaderModule CreateShaderModule(const device *Device, const std::vector<u32> &Code)
-// {
-//     if(Code.empty()) return VK_NULL_HANDLE;
-//     const vkb::DispatchTable &Fn = Device->DispatchTable;
-//     const VkShaderModuleCreateInfo Info = {
-//         .sType = VK_STRUCTURE_TYPE_SHADER_MODULE_CREATE_INFO,
-//         .codeSize = Code.size() * sizeof(u32),
-//         .pCode = Code.data(),
-//     };
-//     VkShaderModule Module = VK_NULL_HANDLE;
-//     if(const VkResult Ret = Fn.createShaderModule(&Info, nullptr, &Module); Ret != VK_SUCCESS)
-//     {
-//         fprintf(stderr, "leis: CreateShaderModule: createShaderModule failed: %s\n", ToString(Ret));
-//         return VK_NULL_HANDLE;
-//     }
-//     return Module;
-// }
-
 u32 FindMemoryType(const device *Device, u32 TypeBits, VkMemoryPropertyFlags Required, VkMemoryPropertyFlags Preferred)
 {
     const VkPhysicalDeviceMemoryProperties &Properties = Device->PhysicalDevice.memory_properties;
@@ -424,150 +407,6 @@ u32 FindMemoryType(const device *Device, u32 TypeBits, VkMemoryPropertyFlags Req
     }
     return ~0u;
 }
-
-// pso *BuildComputePipeline(device *Device, VkShaderModule ComputeModule)
-// {
-//     const vkb::DispatchTable &Fn = Device->DispatchTable;
-//     const VkPipelineShaderStageCreateInfo ShaderStageInfo = {
-//         .sType = VK_STRUCTURE_TYPE_PIPELINE_SHADER_STAGE_CREATE_INFO,
-//         .stage = VK_SHADER_STAGE_COMPUTE_BIT,
-//         .module = ComputeModule,
-//         .pName = "CompMain",
-//     };
-//
-//     const VkComputePipelineCreateInfo PipelineInfo = {
-//         .sType = VK_STRUCTURE_TYPE_COMPUTE_PIPELINE_CREATE_INFO,
-//         .stage = ShaderStageInfo,
-//         .layout = Device->PipelineLayout,
-//     };
-//     VkPipeline Pipeline = VK_NULL_HANDLE;
-//     if(const VkResult Ret = Fn.createComputePipelines(VK_NULL_HANDLE, 1, &PipelineInfo, nullptr, &Pipeline); Ret != VK_SUCCESS)
-//     {
-//         fprintf(stderr, "leis: BuildComputePipeline: createComputePipelines failed: %s\n", ToString(Ret));
-//         return nullptr;
-//     }
-//     return new pso{.State = Device, .Handle = Pipeline, .BindPoint = VK_PIPELINE_BIND_POINT_COMPUTE};
-// }
-
-// pso *BuildGraphicsPipeline(device *Device, const graphics_pso_desc *Desc, VkShaderModule VertexModule, VkShaderModule FragmentModule)
-// {
-//     assert(!Desc->EnableDepthTest || Desc->DepthFormat != format::FORMAT_UNDEFINED);
-//     assert(Desc->ColorCount <= MAX_COLOR_ATTACHMENTS);
-//     const vkb::DispatchTable &Fn = Device->DispatchTable;
-//     const VkPipelineShaderStageCreateInfo ShaderStagesInfo[2] = {
-//         {
-//             .sType = VK_STRUCTURE_TYPE_PIPELINE_SHADER_STAGE_CREATE_INFO,
-//             .stage = VK_SHADER_STAGE_VERTEX_BIT,
-//             .module = VertexModule,
-//             .pName = "VertMain",
-//         },
-//         {
-//             .sType = VK_STRUCTURE_TYPE_PIPELINE_SHADER_STAGE_CREATE_INFO,
-//             .stage = VK_SHADER_STAGE_FRAGMENT_BIT,
-//             .module = FragmentModule,
-//             .pName = "FragMain",
-//         },
-//     };
-//
-//     const VkPipelineVertexInputStateCreateInfo VertexInputInfo = {
-//         .sType = VK_STRUCTURE_TYPE_PIPELINE_VERTEX_INPUT_STATE_CREATE_INFO,
-//     };
-//
-//     const VkPipelineInputAssemblyStateCreateInfo InputAssemblyInfo = {
-//         .sType = VK_STRUCTURE_TYPE_PIPELINE_INPUT_ASSEMBLY_STATE_CREATE_INFO,
-//         .topology = VK_PRIMITIVE_TOPOLOGY_TRIANGLE_LIST,
-//         .primitiveRestartEnable = VK_FALSE,
-//     };
-//
-//     const VkPipelineViewportStateCreateInfo ViewportInfo = {
-//         .sType = VK_STRUCTURE_TYPE_PIPELINE_VIEWPORT_STATE_CREATE_INFO,
-//         .viewportCount = 1,
-//         .pViewports = nullptr,
-//         .scissorCount = 1,
-//         .pScissors = nullptr,
-//     };
-//
-//     const VkPipelineRasterizationStateCreateInfo RasterizationInfo = {
-//         .sType = VK_STRUCTURE_TYPE_PIPELINE_RASTERIZATION_STATE_CREATE_INFO,
-//         .rasterizerDiscardEnable = VK_FALSE,
-//         .polygonMode = VK_POLYGON_MODE_FILL,
-//         .cullMode = VK_CULL_MODE_BACK_BIT,
-//         .frontFace = VK_FRONT_FACE_CLOCKWISE,
-//         .depthBiasEnable = VK_FALSE,
-//         .lineWidth = 1.0f,
-//     };
-//
-//     const VkPipelineDepthStencilStateCreateInfo DepthStencilInfo = {
-//         .sType = VK_STRUCTURE_TYPE_PIPELINE_DEPTH_STENCIL_STATE_CREATE_INFO,
-//         .depthTestEnable = Desc->EnableDepthTest ? VK_TRUE : VK_FALSE,
-//         .depthWriteEnable = Desc->EnableDepthTest ? VK_TRUE : VK_FALSE,
-//         .depthCompareOp = Desc->EnableDepthTest ? VK_COMPARE_OP_LESS : VK_COMPARE_OP_NEVER,
-//     };
-//
-//     const VkPipelineMultisampleStateCreateInfo MultisamplingInfo = {
-//         .sType = VK_STRUCTURE_TYPE_PIPELINE_MULTISAMPLE_STATE_CREATE_INFO,
-//         .rasterizationSamples = VK_SAMPLE_COUNT_1_BIT,
-//         .sampleShadingEnable = VK_FALSE,
-//     };
-//
-//     VkFormat ColorFormats[MAX_COLOR_ATTACHMENTS];
-//     VkPipelineColorBlendAttachmentState BlendStates[MAX_COLOR_ATTACHMENTS];
-//     for(u32 Index = 0; Index < Desc->ColorCount; ++Index)
-//     {
-//         assert(Desc->ColorFormats[Index] != format::FORMAT_UNDEFINED);
-//         ColorFormats[Index] = ToVk(Desc->ColorFormats[Index]);
-//         BlendStates[Index] = ToVk(Desc->BlendMode);
-//     }
-//
-//     const VkPipelineColorBlendStateCreateInfo ColorBlendingInfo = {
-//         .sType = VK_STRUCTURE_TYPE_PIPELINE_COLOR_BLEND_STATE_CREATE_INFO,
-//         .logicOpEnable = VK_FALSE,
-//         .logicOp = VK_LOGIC_OP_COPY,
-//         .attachmentCount = Desc->ColorCount,
-//         .pAttachments = BlendStates,
-//         .blendConstants = {0.0f, 0.0f, 0.0f, 0.0f},
-//     };
-//
-//     const VkDynamicState DynamicStates[2] = {VK_DYNAMIC_STATE_VIEWPORT, VK_DYNAMIC_STATE_SCISSOR};
-//     const VkPipelineDynamicStateCreateInfo DynamicInfo = {
-//         .sType = VK_STRUCTURE_TYPE_PIPELINE_DYNAMIC_STATE_CREATE_INFO,
-//         .dynamicStateCount = std::size(DynamicStates),
-//         .pDynamicStates = DynamicStates,
-//     };
-//
-//     const VkPipelineRenderingCreateInfo PipelineRenderingInfo = {
-//         .sType = VK_STRUCTURE_TYPE_PIPELINE_RENDERING_CREATE_INFO,
-//         .colorAttachmentCount = Desc->ColorCount,
-//         .pColorAttachmentFormats = ColorFormats,
-//         .depthAttachmentFormat = ToVk(Desc->DepthFormat),
-//     };
-//
-//     const VkGraphicsPipelineCreateInfo PipelineInfo = {
-//         .sType = VK_STRUCTURE_TYPE_GRAPHICS_PIPELINE_CREATE_INFO,
-//         .pNext = &PipelineRenderingInfo,
-//         .stageCount = 2,
-//         .pStages = ShaderStagesInfo,
-//         .pVertexInputState = &VertexInputInfo,
-//         .pInputAssemblyState = &InputAssemblyInfo,
-//         .pViewportState = &ViewportInfo,
-//         .pRasterizationState = &RasterizationInfo,
-//         .pMultisampleState = &MultisamplingInfo,
-//         .pDepthStencilState = &DepthStencilInfo,
-//         .pColorBlendState = &ColorBlendingInfo,
-//         .pDynamicState = &DynamicInfo,
-//         .layout = Device->PipelineLayout,
-//         .renderPass = VK_NULL_HANDLE,
-//         .subpass = 0,
-//     };
-//
-//     VkPipeline Pipeline = VK_NULL_HANDLE;
-//     if(const VkResult Ret = Fn.createGraphicsPipelines(VK_NULL_HANDLE, 1, &PipelineInfo, nullptr, &Pipeline); Ret != VK_SUCCESS)
-//     {
-//         fprintf(stderr, "leis: BuildGraphicsPipeline: createGraphicsPipelines failed: %s\n", ToString(Ret));
-//         return nullptr;
-//     }
-//     return new pso{.State = Device, .Handle = Pipeline, .BindPoint = VK_PIPELINE_BIND_POINT_GRAPHICS};
-// } // namespace
 
 bool AllocateAndBindImage(const device *Device, VkImage Image, VkMemoryPropertyFlags Required, VkDeviceMemory *OutMemory)
 {
@@ -1285,6 +1124,7 @@ pso *CreateGraphicsPSO(device *Device, const graphics_pso_desc *Desc)
         .State = Device,
         .Stages = {VK_SHADER_STAGE_VERTEX_BIT, VK_SHADER_STAGE_FRAGMENT_BIT},
         .ShaderCount = 2,
+        .ColorCount = Desc->ColorCount,
         .EnableDepthTest = Desc->EnableDepthTest,
         .DepthFormat = Desc->DepthFormat,
         .BlendMode = Desc->BlendMode,
@@ -1646,8 +1486,8 @@ void BeginRendering(command_buffer *Commands, const rendering_desc *Desc)
 
     const VkViewport Viewport = {.width = (f32)Extent.width, .height = (f32)Extent.height, .maxDepth = 1};
     const VkRect2D Scissor = {.offset = {0, 0}, .extent = Extent};
-    Fn.cmdSetViewport(Commands->Handle, 0, 1, &Viewport);
-    Fn.cmdSetScissor(Commands->Handle, 0, 1, &Scissor);
+    Fn.cmdSetViewportWithCount(Commands->Handle, 1, &Viewport);
+    Fn.cmdSetScissorWithCount(Commands->Handle, 2, &Scissor);
 }
 
 void EndRendering(command_buffer *Commands)
@@ -1659,7 +1499,59 @@ void EndRendering(command_buffer *Commands)
 void BindPSO(command_buffer *Command, const pso *PSO)
 {
     const vkb::DispatchTable &Fn = Command->State->DispatchTable;
-    Fn.cmdBindShadersEXT(Command->Handle, PSO->ShaderCount, PSO->Stages, PSO->Shaders);
+    const VkCommandBuffer Cmd = Command->Handle;
+    Fn.cmdBindShadersEXT(Cmd, PSO->ShaderCount, PSO->Stages, PSO->Shaders);
+
+    if(PSO->Stages[0] == VK_SHADER_STAGE_COMPUTE_BIT) return;
+
+    // InputAssemblyInfo
+    Fn.cmdSetPrimitiveTopology(Cmd, VK_PRIMITIVE_TOPOLOGY_TRIANGLE_LIST);
+    Fn.cmdSetPrimitiveRestartEnable(Cmd, VK_FALSE);
+    Fn.cmdSetVertexInputEXT(Cmd, 0, nullptr, 0, nullptr);
+
+    // RasterizationInfo
+    Fn.cmdSetRasterizerDiscardEnable(Cmd, VK_FALSE);
+    Fn.cmdSetPolygonModeEXT(Cmd, VK_POLYGON_MODE_FILL);
+    Fn.cmdSetCullMode(Cmd, VK_CULL_MODE_BACK_BIT);
+    Fn.cmdSetFrontFace(Cmd, VK_FRONT_FACE_CLOCKWISE);
+    Fn.cmdSetDepthBiasEnable(Cmd, VK_FALSE);
+    Fn.cmdSetDepthClampEnableEXT(Cmd, VK_FALSE);
+
+    // MultisamplingInfo
+    const VkSampleMask SampleMask = ~0u;
+    Fn.cmdSetRasterizationSamplesEXT(Cmd, VK_SAMPLE_COUNT_1_BIT);
+    Fn.cmdSetSampleMaskEXT(Cmd, VK_SAMPLE_COUNT_1_BIT, &SampleMask);
+    Fn.cmdSetAlphaToCoverageEnableEXT(Cmd, VK_FALSE);
+
+    // DepthStencilInfo
+    Fn.cmdSetDepthTestEnable(Cmd, PSO->EnableDepthTest);
+    Fn.cmdSetDepthWriteEnable(Cmd, PSO->EnableDepthTest);
+    Fn.cmdSetDepthCompareOp(Cmd, VK_COMPARE_OP_LESS);
+    Fn.cmdSetDepthBoundsTestEnable(Cmd, VK_FALSE);
+    Fn.cmdSetStencilTestEnable(Cmd, VK_FALSE);
+
+    Fn.cmdSetLogicOpEnableEXT(Cmd, VK_FALSE);
+    if(PSO->ColorCount == 0) return;
+    const VkPipelineColorBlendAttachmentState Blend = ToVk(PSO->BlendMode);
+    VkBool32 BlendEnables[MAX_COLOR_ATTACHMENTS];
+    VkColorBlendEquationEXT Equations[MAX_COLOR_ATTACHMENTS];
+    VkColorComponentFlags WriteMasks[MAX_COLOR_ATTACHMENTS];
+    for(u32 I = 0; I < PSO->ColorCount; ++I)
+    {
+        BlendEnables[I] = Blend.blendEnable;
+        Equations[I] = {
+            .srcColorBlendFactor = Blend.srcColorBlendFactor,
+            .dstColorBlendFactor = Blend.dstColorBlendFactor,
+            .colorBlendOp = Blend.colorBlendOp,
+            .srcAlphaBlendFactor = Blend.srcAlphaBlendFactor,
+            .dstAlphaBlendFactor = Blend.dstAlphaBlendFactor,
+            .alphaBlendOp = Blend.alphaBlendOp,
+        };
+        WriteMasks[I] = Blend.colorWriteMask;
+    }
+    Fn.cmdSetColorBlendEnableEXT(Cmd, 0, PSO->ColorCount, BlendEnables);
+    Fn.cmdSetColorBlendEquationEXT(Cmd, 0, PSO->ColorCount, Equations);
+    Fn.cmdSetColorWriteMaskEXT(Cmd, 0, PSO->ColorCount, WriteMasks);
 }
 
 void Draw(command_buffer *Commands, const void *Root, u32 RootSize, u32 VertexCount, u32 InstanceCount, u32 FirstVertex, u32 FirstInstance)
