@@ -4,7 +4,7 @@
     "adapter": "CodeLLDB",
     "request": "launch",
     "build": "debug-build",
-    "program": "$ZED_WORKTREE_ROOT/build/debug/bin/triangle.exe",
+    "program": "$ZED_WORKTREE_ROOT/build/debug/bin/holdout.exe",
     "cwd": "$ZED_WORKTREE_ROOT/build/debug/bin",
     "args": [],
     "stopOnEntry": false
