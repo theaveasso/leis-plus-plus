@@ -93,9 +93,9 @@ int main()
     leis::gpu_cpu_range<u32> Indices = leis::Allocate<u32>(&Heap, &Offset, std::size(CUBE_INDICES));
     memcpy(Indices.Cpu, CUBE_INDICES, sizeof(CUBE_INDICES));
 
-    leis::texture_descriptor_heap *TextureHeap = leis::CreateTextureDescriptorHeap(Device, 1);
+    leis::resource_descriptor_heap *ResourceHeap = leis::CreateResourceDescriptorHeap(Device, 1);
     leis::sampler_descriptor_heap *SamplerHeap = leis::CreateSamplerDescriptorHeap(Device, 1);
-    if(!TextureHeap || !SamplerHeap)
+    if(!ResourceHeap || !SamplerHeap)
     {
         leis::DestroyGpuHeap(&Heap);
         leis::DestroyDevice(Device);
@@ -132,7 +132,7 @@ int main()
     const leis::submit_desc UploadDesc = {.Commands = Upload, .Completion = Completion};
     leis::Submit(&UploadDesc);
 
-    leis::WriteTextureDescriptor(TextureHeap, 0, Texture);
+    leis::WriteResourceDescriptor(ResourceHeap, 0, Texture);
 
     const leis::sampler_desc SamplerDesc = {};
     leis::WriteSamplerDescriptor(SamplerHeap, 0, &SamplerDesc);
@@ -152,8 +152,8 @@ int main()
         leis::command_pool *Pool = Pools[Completion.Value % 2];
         leis::ResetCommandPool(Pool);
         leis::command_buffer *Cmd = leis::BeginCommands(Pool);
-        leis::SetTextureDescriptorHeap(Cmd, TextureHeap);
-        leis::SetSamplerDescriptorHeap(Cmd, SamplerHeap);
+        leis::BindResourceDescriptorHeap(Cmd, ResourceHeap);
+        leis::BindSamplerDescriptorHeap(Cmd, SamplerHeap);
 
         int Width = 0, Height = 0;
         leis::GetSwapchainExtent(Device, &Width, &Height);
@@ -184,7 +184,7 @@ int main()
         FarCube.MVP = Proj * View * FarModel;
 
         const leis::rendering_desc RenderingDesc = {
-            .Colors = {{.Clear = {0.1f, 0.1f, 0.12f, 1.0f}}},
+            .Colors = {{.Clear = {0.5f, 0.5f, 0.12f, 1.0f}}},
             .Depth = {.Target = Depth},
         };
         leis::BeginRendering(Cmd, &RenderingDesc);
@@ -202,7 +202,7 @@ int main()
     leis::WaitIdle(Device);
     leis::DestroyTexture(Depth);
     leis::DestroyTexture(Texture);
-    leis::DestroyTextureDescriptorHeap(TextureHeap);
+    leis::DestroyResourceDescriptorHeap(ResourceHeap);
     leis::DestroySamplerDescriptorHeap(SamplerHeap);
     leis::DestroyCommandPool(Pools[0]);
     leis::DestroyCommandPool(Pools[1]);

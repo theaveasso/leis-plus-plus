@@ -29,7 +29,7 @@ struct renderer
     leis::command_pool *UploadPool = nullptr;
     leis::timeline_point UploadCompletion = {};
     leis::gpu_cpu_range<quad_instance> Quads[MAX_FRAMES_IN_FLIGHT] = {};
-    leis::texture_descriptor_heap *TextureHeap = nullptr;
+    leis::resource_descriptor_heap *ResourceHeap = nullptr;
     leis::sampler_descriptor_heap *SamplerHeap = nullptr;
     std::vector<leis::texture *> Textures;
     std::vector<float2> TextureSizes;
@@ -140,15 +140,15 @@ texture_handle UploadTexture(renderer *Renderer, u32 Width, u32 Height, const vo
     u32 Index = (u32)Renderer->Textures.size();
     Renderer->Textures.push_back(Texture);
     Renderer->TextureSizes.push_back(float2(Width, Height));
-    leis::WriteTextureDescriptor(Renderer->TextureHeap, Index, Texture);
+    leis::WriteResourceDescriptor(Renderer->ResourceHeap, Index, Texture);
     return {.Index = Index};
 }
 
 void Flush(renderer *Renderer, leis::command_buffer *Command)
 {
     if(Renderer->QuadCount == 0) return;
-    leis::SetTextureDescriptorHeap(Command, Renderer->TextureHeap);
-    leis::SetSamplerDescriptorHeap(Command, Renderer->SamplerHeap);
+    leis::BindResourceDescriptorHeap(Command, Renderer->ResourceHeap);
+    leis::BindSamplerDescriptorHeap(Command, Renderer->SamplerHeap);
     const quad_root Root = {
         .Quads = Renderer->Quads[Renderer->Slot].Gpu,
         .ScreenSize = Renderer->ScreenSize,
@@ -215,7 +215,7 @@ void Flush(renderer *Renderer, leis::command_buffer *Command)
         DestroyRenderer(Renderer);
         return nullptr;
     }
-    if(Renderer->TextureHeap = leis::CreateTextureDescriptorHeap(Desc->Device, MAX_TEXTURES); !Renderer->TextureHeap)
+    if(Renderer->ResourceHeap = leis::CreateResourceDescriptorHeap(Desc->Device, MAX_TEXTURES); !Renderer->ResourceHeap)
     {
         DestroyRenderer(Renderer);
         return nullptr;
@@ -243,7 +243,7 @@ void DestroyRenderer(renderer *Renderer)
     if(Renderer->Device) leis::WaitIdle(Renderer->Device);
     for(leis::texture *Texture : Renderer->Textures) leis::DestroyTexture(Texture);
     if(Renderer->SamplerHeap) leis::DestroySamplerDescriptorHeap(Renderer->SamplerHeap);
-    if(Renderer->TextureHeap) leis::DestroyTextureDescriptorHeap(Renderer->TextureHeap);
+    if(Renderer->ResourceHeap) leis::DestroyResourceDescriptorHeap(Renderer->ResourceHeap);
     if(Renderer->UploadCompletion.Semaphore) leis::DestroyTimelineSemaphore(Renderer->UploadCompletion.Semaphore);
     if(Renderer->UploadPool) leis::DestroyCommandPool(Renderer->UploadPool);
     if(Renderer->FrameCompletion.Semaphore) leis::DestroyTimelineSemaphore(Renderer->FrameCompletion.Semaphore);

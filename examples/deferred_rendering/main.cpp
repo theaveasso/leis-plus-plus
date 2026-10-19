@@ -100,9 +100,9 @@ int main()
 
     leis::gpu_cpu_range<object_data> Objects = leis::Allocate<object_data>(&Heap, &Offset, 2);
 
-    leis::texture_descriptor_heap *TextureHeap = leis::CreateTextureDescriptorHeap(Device, 8);
+    leis::resource_descriptor_heap *ResourceHeap = leis::CreateResourceDescriptorHeap(Device, 8);
     leis::sampler_descriptor_heap *SamplerHeap = leis::CreateSamplerDescriptorHeap(Device, 1);
-    if(!TextureHeap || !SamplerHeap)
+    if(!ResourceHeap || !SamplerHeap)
     {
         leis::DestroyGpuHeap(&Heap);
         leis::DestroyDevice(Device);
@@ -139,7 +139,7 @@ int main()
     const leis::submit_desc UploadDesc = {.Commands = Upload, .Completion = Completion};
     leis::Submit(&UploadDesc);
 
-    leis::WriteTextureDescriptor(TextureHeap, 0, Texture);
+    leis::WriteResourceDescriptor(ResourceHeap, 0, Texture);
 
     const leis::sampler_desc SamplerDesc = {};
     leis::WriteSamplerDescriptor(SamplerHeap, 0, &SamplerDesc);
@@ -166,8 +166,8 @@ int main()
         leis::command_pool *Pool = Pools[Completion.Value % 2];
         leis::ResetCommandPool(Pool);
         leis::command_buffer *Cmd = leis::BeginCommands(Pool);
-        leis::SetTextureDescriptorHeap(Cmd, TextureHeap);
-        leis::SetSamplerDescriptorHeap(Cmd, SamplerHeap);
+        leis::BindResourceDescriptorHeap(Cmd, ResourceHeap);
+        leis::BindSamplerDescriptorHeap(Cmd, SamplerHeap);
 
         if(!leis::Acquire(Cmd)) continue;
 
@@ -202,9 +202,9 @@ int main()
             };
             Depth = leis::CreateTexture(Cmd, &DepthDesc);
 
-            leis::WriteTextureDescriptor(TextureHeap, 1, Albedo);
-            leis::WriteTextureDescriptor(TextureHeap, 2, Normal);
-            leis::WriteTextureDescriptor(TextureHeap, 3, Depth);
+            leis::WriteResourceDescriptor(ResourceHeap, 1, Albedo);
+            leis::WriteResourceDescriptor(ResourceHeap, 2, Normal);
+            leis::WriteResourceDescriptor(ResourceHeap, 3, Depth);
 
             RTWidth = Width;
             RTHeight = Height;
@@ -249,7 +249,7 @@ int main()
     leis::DestroyCommandPool(Pools[0]);
     leis::DestroyCommandPool(Pools[1]);
     leis::DestroyTimelineSemaphore(Completion.Semaphore);
-    leis::DestroyTextureDescriptorHeap(TextureHeap);
+    leis::DestroyResourceDescriptorHeap(ResourceHeap);
     leis::DestroySamplerDescriptorHeap(SamplerHeap);
     leis::DestroyGpuHeap(&Heap);
     DestroyPipelines(&DeferredPipelines);
