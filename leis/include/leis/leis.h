@@ -123,13 +123,13 @@ struct graphics_pso_desc
     bool EnableDepthTest = false;
     format DepthFormat = format::FORMAT_UNDEFINED;
     blend_mode BlendMode = blend_mode::BLEND_MODE_OPAQUE;
-    const char *DebugName;
+    const char *DebugName = nullptr;
 };
 
 struct compute_pso_desc
 {
     std::vector<u32> ComputeSpv;
-    const char *DebugName;
+    const char *DebugName = nullptr;
 };
 
 struct texture_desc
@@ -139,7 +139,7 @@ struct texture_desc
     format Format = format::FORMAT_UNDEFINED;
     texture_usage Usage = texture_usage::TEXTURE_USAGE_SAMPLED;
     u32 MipLevels = 1;
-    const char *DebugName;
+    const char *DebugName = nullptr;
 };
 
 struct sampler_desc

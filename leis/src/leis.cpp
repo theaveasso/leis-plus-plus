@@ -718,13 +718,12 @@ device *InitDevice(const device_desc *Desc)
         .enable_extension(VK_KHR_GET_SURFACE_CAPABILITIES_2_EXTENSION_NAME)
         .enable_extension(VK_KHR_SURFACE_MAINTENANCE_1_EXTENSION_NAME)
         .require_api_version(1, 4, 0);
+
+    if(Desc->EnableValidation) InstanceBuilder.enable_extension(VK_EXT_DEBUG_UTILS_EXTENSION_NAME);
 #if !defined(NDEBUG)
     if(Desc->EnableValidation)
     {
-        InstanceBuilder //
-            .enable_extension(VK_EXT_DEBUG_UTILS_EXTENSION_NAME)
-            .request_validation_layers()
-            .set_debug_callback(DebugCallback);
+        InstanceBuilder.request_validation_layers().set_debug_callback(DebugCallback);
     }
 #else
     if(Desc->EnableValidation) InstanceBuilder.request_validation_layers();
