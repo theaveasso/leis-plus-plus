@@ -2,12 +2,13 @@
 #include <cstdio>
 #include <cstdlib>
 
-#include <glm/gtc/matrix_transform.hpp>
 #include <leis/leis.h>
 #include <leis/platform/file.h>
 #include <leis/platform/window.h>
 #include <vector>
 
+#include "camera.h"
+#include "input.h"
 #include "model_viewer_shared.h"
 
 constexpr u64 HEAP_SIZE = 64 << 20;
@@ -21,6 +22,9 @@ struct app
     leis::command_pool *Pools[FRAMES_IN_FLIGHT] = {};
     leis::timeline_point Completion = {};
     leis::pso *GraphicsPipeline = nullptr;
+
+    leis::input Input = {};
+    mouse_state MouseState = {};
 };
 
 struct app_desc
@@ -76,10 +80,11 @@ int main()
     memcpy(Indices.Cpu, Model.Indices.data(), Model.Indices.size() * sizeof(u32));
 
     draw_args Args = {.MVP = float4x4(1.0f), .VerticesPtr = Vertices.Gpu, .IndicesPtr = Indices.Gpu};
+    orbit_camera Camera = {};
 
     while(!leis::WindowShouldClose(App.Window))
     {
-        leis::PumpEvents(App.Window);
+        leis::PumpEvents(App.Window, &App.Input);
         const u64 CompletionValue = App.Completion.Value;
         if(CompletionValue >= FRAMES_IN_FLIGHT) leis::WaitTimeline({.Semaphore = App.Completion.Semaphore, .Value = CompletionValue - FRAMES_IN_FLIGHT + 1});
         leis::command_pool *Pool = App.Pools[CompletionValue % FRAMES_IN_FLIGHT];
@@ -92,10 +97,15 @@ int main()
         leis::GetSwapchainExtent(App.Device, &Width, &Height);
         f32 Aspect = (f32)Width / (f32)Height;
 
-        float4x4 View = glm::lookAt(float3(0, 0, 1), float3(0, 0, 0), float3(0, 1, 0));
+        f32 CX, CY;
+        leis::PollCursorPosition(App.Window, &CX, &CY);
+        const float2 MouseDelta = UpdateMouse(App.MouseState, float2(CX, CY));
+        UpdateCamera(Camera, MouseDelta, App.Input);
+
+        float4x4 View = GetOrbitCameraView(Camera);
         float4x4 Proj = glm::perspective(glm::radians(60.0f), Aspect, 0.1f, 100.0f);
 
-        leis::rendering_desc RenderingDesc = {.Colors = {{.Clear = {sinf(f32(leis::GetTime())), 0.0f, 0.0f, 1.0f}}}};
+        leis::rendering_desc RenderingDesc = {.Colors = {{.Clear = {0.0f, 0.0f, 0.0f, 1.0f}}}};
         leis::BeginRendering(Command, &RenderingDesc);
         leis::BindPSO(Command, App.GraphicsPipeline);
         for(const submesh &Sub : Model.Submeshes)
