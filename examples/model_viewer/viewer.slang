@@ -14,18 +14,20 @@ struct VSOutput {
 [shader("vertex")]
 VSOutput VertMain(uint VertexId : SV_VertexID) {
     VSOutput Output;
-    u32 Index = Root.IndicesPtr[VertexId];
-    vertex Vertex = Root.VerticesPtr[Index];
-    float4 LocalPos = float4(Vertex.Position * 0.5, 1.0f);
-    Output.Position = mul(Root.MVP, LocalPos);
-    Output.Normal = Vertex.Normal;
+    u32 Index = Root.Indices[VertexId];
+    vertex Vertex = Root.Vertices[Index];
+    float4 WorldPos = mul(Root.World, float4(Vertex.Position, 1.0));
+    Output.Position = mul(Root.FrameData->ViewProj, WorldPos);
+    Output.Normal = mul((float3x3)Root.World, Vertex.Normal);
     Output.UV = Vertex.TexCoord;
     return Output;
 }
 
 [shader("fragment")]
 float4 FragMain(VSOutput Input) : SV_Target {
-    // float4 Texel = Textures[Root.TextureIndex].Sample(Samplers[Root.SamplerIndex], Input.UV);
-    // return Texel * float4(Input.Color, 1.0);
-    return float4(Input.Normal, 1.0);
+    float3 N = normalize(Input.Normal);
+    float3 L = Root.FrameData->LightDir.xyz;
+    float NdotL = max(dot(N, L), 0.0);
+    float3 Color = float3(0.8) * (0.1 + NdotL);
+    return float4(Color, 1.0);
 }

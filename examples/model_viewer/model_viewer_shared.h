@@ -13,6 +13,12 @@ using float4x4 = glm::mat4;
 typedef uint u32;
 #endif
 
+struct frame_data
+{
+    float4x4 ViewProj;
+    float4 LightDir;
+};
+
 struct vertex
 {
     float3 Position;
@@ -20,13 +26,23 @@ struct vertex
     float2 TexCoord;
 };
 
+struct material
+{
+    float4 BaseColorFactor;
+    u32 BaseColorTexture;
+    u32 Pad[3];
+};
+
 struct draw_args
 {
-    float4x4 MVP;
-    vertex *VerticesPtr;
-    u32 *IndicesPtr;
+    float4x4 World;
+    vertex *Vertices;
+    u32 *Indices;
+    frame_data *FrameData;
+    material *Materials;
 };
 
 #if defined(__cplusplus)
 static_assert(sizeof(vertex) == 32);
+static_assert(sizeof(draw_args) == 96);
 #endif
