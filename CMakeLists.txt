@@ -16,7 +16,8 @@ option(LEIS_BUILD_EXAMPLES "Build LEIS examples" ON)
 add_subdirectory(base)
 add_subdirectory(platform)
 add_subdirectory(leis)
-add_subdirectory(leis2d)
+
+add_subdirectory(sandbox/holdout)
 
 if(LEIS_BUILD_EXAMPLES)
     add_subdirectory(examples)
