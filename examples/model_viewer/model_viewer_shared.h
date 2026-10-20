@@ -34,6 +34,8 @@ struct material
     u32 BaseColorTexture = 0;
     f32 AlphaCutoff = 0;
     u32 Pad[1];
+    float2 UVScale = float2(1.0f, 1.0f);
+    float2 UVOffset = float2(0.0f, 0.0f);
 };
 
 struct draw_args
@@ -47,6 +49,6 @@ struct draw_args
 
 #if defined(__cplusplus)
 static_assert(sizeof(vertex) == 48);
-static_assert(sizeof(material) == 28);
+static_assert(sizeof(material) == 44);
 static_assert(sizeof(draw_args) == 96);
 #endif

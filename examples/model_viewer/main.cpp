@@ -1,3 +1,4 @@
+#include <bit>
 #include <cfloat>
 #include <cgltf.h>
 #include <cstdio>
@@ -299,6 +300,12 @@ bool LoadModel(const char *Path, model *Model)
             .BaseColorTexture = 0,
             .AlphaCutoff = AlphaMode == cgltf_alpha_mode::cgltf_alpha_mode_mask ? Material.alpha_cutoff : 0.0f,
         };
+        const cgltf_texture_view &PbrView = Pbr.base_color_texture;
+        if(PbrView.has_transform)
+        {
+            Mat.UVScale = float2(PbrView.transform.scale[0], PbrView.transform.scale[1]);
+            Mat.UVOffset = float2(PbrView.transform.offset[0], PbrView.transform.offset[1]);
+        }
 
         const cgltf_texture *Tex = Pbr.base_color_texture.texture;
         if(Tex && Tex->image) Mat.BaseColorTexture = 1 + (u32)cgltf_image_index(Data, Tex->image);
@@ -327,18 +334,23 @@ static bool UploadModel(app *App, u64 *Offset, const model &Model, gpu_model *Gp
         u32 BBP = Image.Width * Image.Height * 4;
         memcpy(Staging.Range.Cpu + ImageOffset, Image.Pixels.data(), BBP);
 
+        int MipCount = std::bit_width(Max(Image.Width, Image.Height));
+
         leis::texture_desc TextureDesc = {
             .Width = Image.Width,
             .Height = Image.Height,
             .Format = leis::format::FORMAT_RGBA8_UNORM,
-            .Usage = leis::texture_usage::TEXTURE_USAGE_SAMPLED | leis::texture_usage::TEXTURE_USAGE_TRANSFER_DST,
-            .MipLevels = 1,
+            .Usage = leis::texture_usage::TEXTURE_USAGE_SAMPLED //
+                | leis::texture_usage::TEXTURE_USAGE_TRANSFER_DST //
+                | leis::texture_usage::TEXTURE_USAGE_TRANSFER_SRC,
+            .MipLevels = (u32)MipCount,
         };
         leis::texture *Texture = leis::CreateTexture(Command, &TextureDesc);
         assert(Texture);
         if(Texture)
         {
             leis::CopyMemoryToTexture(Command, &Staging, Staging.Range.Gpu + ImageOffset, Texture);
+            leis::GenerateMips(Command, Texture);
         }
 
         GpuModel->Textures.push_back(Texture);

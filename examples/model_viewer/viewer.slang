@@ -34,7 +34,8 @@ float4 FragMain(VSOutput Input, bool IsFrontFace : SV_IsFrontFace) : SV_Target {
     float4 BaseColorFactor = Root.Materials->BaseColorFactor;
     u32 BaseColorTexture = Root.Materials->BaseColorTexture;
     float AlphaCutoff = Root.Materials->AlphaCutoff;
-    float4 BaseColor = Textures[BaseColorTexture].Sample(Samplers[0], Input.UV) * BaseColorFactor * Input.Color;
+    float2 UV = Input.UV * Root.Materials->UVScale + Root.Materials->UVOffset;
+    float4 BaseColor = Textures[BaseColorTexture].Sample(Samplers[0], UV) * BaseColorFactor * Input.Color;
     if (BaseColor.a < AlphaCutoff) discard;
     float NdotL = max(dot(N, L), 0.0);
     float Ambient = 0.1;
