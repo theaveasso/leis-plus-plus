@@ -49,9 +49,10 @@ enum texture_usage : u32
 {
     TEXTURE_USAGE_NONE = 0,
     TEXTURE_USAGE_SAMPLED = 1u << 0,
-    TEXTURE_USAGE_TRANSFER_DST = 1u << 1u,
-    TEXTURE_USAGE_COLOR_TARGET = 1u << 2u,
-    TEXTURE_USAGE_DEPTH_TARGET = 1u << 3u,
+    TEXTURE_USAGE_TRANSFER_SRC = 1u << 1u,
+    TEXTURE_USAGE_TRANSFER_DST = 1u << 2u,
+    TEXTURE_USAGE_COLOR_TARGET = 1u << 3u,
+    TEXTURE_USAGE_DEPTH_TARGET = 1u << 4u,
 };
 
 constexpr texture_usage operator|(texture_usage Lhs, texture_usage Rhs) { return static_cast<texture_usage>(static_cast<u32>(Lhs) | static_cast<u32>(Rhs)); }
@@ -269,6 +270,7 @@ void Barrier(command_buffer *Commands);
 void BindResourceDescriptorHeap(command_buffer *Commands, const resource_descriptor_heap *Heap);
 void BindSamplerDescriptorHeap(command_buffer *Commands, const sampler_descriptor_heap *Heap);
 void CopyMemoryToTexture(command_buffer *Commands, const gpu_heap *Heap, const void *SrcGpu, texture *Dst, u32 MipLevel = 0);
+void GenerateMips(command_buffer *Commands, texture *Texture);
 
 template<typename T>
 void Draw(command_buffer *Commands, const T &Root, u32 VertexCount, u32 InstanceCount = 1, u32 FirstVertex = 0, u32 FirstInstance = 0)

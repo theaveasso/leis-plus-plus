@@ -238,6 +238,7 @@ VkImageUsageFlags ToVk(texture_usage Usage)
 {
     VkImageUsageFlags Flags = 0;
     if(HasFlag(Usage, texture_usage::TEXTURE_USAGE_SAMPLED)) Flags |= VK_IMAGE_USAGE_SAMPLED_BIT;
+    if(HasFlag(Usage, texture_usage::TEXTURE_USAGE_TRANSFER_SRC)) Flags |= VK_IMAGE_USAGE_TRANSFER_SRC_BIT;
     if(HasFlag(Usage, texture_usage::TEXTURE_USAGE_TRANSFER_DST)) Flags |= VK_IMAGE_USAGE_TRANSFER_DST_BIT;
     if(HasFlag(Usage, texture_usage::TEXTURE_USAGE_COLOR_TARGET)) Flags |= VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT;
     if(HasFlag(Usage, texture_usage::TEXTURE_USAGE_DEPTH_TARGET)) Flags |= VK_IMAGE_USAGE_DEPTH_STENCIL_ATTACHMENT_BIT;
@@ -1631,6 +1632,40 @@ void CopyMemoryToTexture(command_buffer *Commands, const gpu_heap *Heap, const v
         .pRegions = &Region,
     };
     Fn.cmdCopyBufferToImage2(Commands->Handle, &Info);
+}
+
+void GenerateMips(command_buffer *Commands, texture *Texture)
+{
+    if(Texture->MipLevels <= 1) return;
+    const vkb::DispatchTable &Fn = Commands->State->DispatchTable;
+    leis::Barrier(Commands);
+    for(u32 I = 1; I < Texture->MipLevels; ++I)
+    {
+        const u32 SrcWidth = Max(Texture->Width >> (I - 1), 1u);
+        const u32 SrcHeight = Max(Texture->Height >> (I - 1), 1u);
+        const u32 DstWidth = Max(Texture->Width >> I, 1u);
+        const u32 DstHeight = Max(Texture->Height >> I, 1u);
+        const VkImageBlit2 Region = {
+            .sType = VK_STRUCTURE_TYPE_IMAGE_BLIT_2,
+            .srcSubresource = {.aspectMask = AspectOf(Texture->Format), .mipLevel = I - 1, .layerCount = 1},
+            .srcOffsets = {{0, 0, 0}, {(s32)SrcWidth, (s32)SrcHeight, 1}},
+            .dstSubresource = {.aspectMask = AspectOf(Texture->Format), .mipLevel = I, .layerCount = 1},
+            .dstOffsets = {{0, 0, 0}, {(s32)DstWidth, (s32)DstHeight, 1}},
+        };
+
+        const VkBlitImageInfo2 Info = {
+            .sType = VK_STRUCTURE_TYPE_BLIT_IMAGE_INFO_2,
+            .srcImage = Texture->Image,
+            .srcImageLayout = VK_IMAGE_LAYOUT_GENERAL,
+            .dstImage = Texture->Image,
+            .dstImageLayout = VK_IMAGE_LAYOUT_GENERAL,
+            .regionCount = 1,
+            .pRegions = &Region,
+            .filter = VK_FILTER_LINEAR,
+        };
+        Fn.cmdBlitImage2(Commands->Handle, &Info);
+        leis::Barrier(Commands);
+    }
 }
 
 void BindResourceDescriptorHeap(command_buffer *Commands, const resource_descriptor_heap *Heap)
