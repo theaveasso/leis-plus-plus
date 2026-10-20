@@ -1,3 +1,4 @@
+#include <cfloat>
 #include <cgltf.h>
 #include <cstdio>
 #include <cstdlib>
@@ -60,6 +61,8 @@ struct model
     std::vector<submesh> Submeshes;
     std::vector<image> Images;
     std::vector<material> Materials;
+    float3 BoundsMin = float3(FLT_MAX);
+    float3 BoundsMax = float3(-FLT_MAX);
 };
 
 struct gpu_model
@@ -107,6 +110,13 @@ int main()
     leis::gpu_cpu_range<frame_data> FrameData = leis::Allocate<frame_data>(&App.Heap, &Offset, FRAMES_IN_FLIGHT);
 
     orbit_camera Camera = {};
+    if(!Model.Vertices.empty())
+    {
+        Camera.Target = (Model.BoundsMin + Model.BoundsMax) * 0.5f;
+        const f32 Radius = glm::length(Model.BoundsMax - Model.BoundsMin) * 0.5f;
+        Camera.Distance = Radius / sinf(glm::radians(60.f) * 0.5f);
+        printf("camera distance %.f %.f\n", Camera.Distance, Radius);
+    }
 
     f32 LightAngle = 0.0f;
     int RTWidth = 0, RTHeight = 0;
@@ -149,7 +159,9 @@ int main()
         UpdateCamera(Camera, MouseDelta, App.Input);
 
         float4x4 View = GetOrbitCameraView(Camera);
-        float4x4 Proj = glm::perspective(glm::radians(60.0f), Aspect, 0.01f, 100.0f);
+        const f32 Near = Camera.Distance * 0.01f;
+        const f32 Far = Camera.Distance * 100.f;
+        float4x4 Proj = glm::perspective(glm::radians(60.0f), Aspect, Near, Far);
         Proj[1][1] *= -1;
 
         LightAngle += 0.01f;
@@ -388,6 +400,13 @@ static void AppendPrimitive(model *Model, const cgltf_data *Data, const cgltf_pr
     if(const cgltf_accessor *A = cgltf_find_accessor(Primitive, cgltf_attribute_type_texcoord, 0)) UnpackAttribute(A, 2, offsetof(vertex, TexCoord), Out);
     if(const cgltf_accessor *A = cgltf_find_accessor(Primitive, cgltf_attribute_type_color, 0)) UnpackAttribute(A, 4, offsetof(vertex, Color), Out);
 
+    for(size_t I = 0; I < PositionAccessor->count; ++I)
+    {
+        const float3 P = float3(World * float4(Out[I].Position, 1.0f));
+        Model->BoundsMin = glm::min(Model->BoundsMin, P);
+        Model->BoundsMax = glm::max(Model->BoundsMax, P);
+    }
+
     u32 FirstIndex = u32(Model->Indices.size());
     if(Primitive->indices)
     {
@@ -403,7 +422,7 @@ static void AppendPrimitive(model *Model, const cgltf_data *Data, const cgltf_pr
         .IndexCount = u32(Model->Indices.size()) - FirstIndex,
         .VertexOffset = VertexOffset,
         .MaterialId = Primitive->material ? 1 + (u32)cgltf_material_index(Data, Primitive->material) : 0,
-        .DoubleSided = Primitive->material->double_sided == 1 ? true : false,
+        .DoubleSided = Primitive->material && Primitive->material->double_sided == 1 ? true : false,
         .World = World,
     });
 }

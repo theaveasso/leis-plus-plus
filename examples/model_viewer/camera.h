@@ -42,7 +42,7 @@ inline void UpdateCamera(orbit_camera &Camera, float2 MouseDelta, const leis::in
     Camera.Pitch = Clamp(-1.55f, 1.55f, Camera.Pitch);
 
     Camera.Distance *= expf(-Input.WheelY * 0.1f);
-    Camera.Distance = Clamp(0.01f, 100.0f, Camera.Distance);
+    Camera.Distance = Clamp(0.05f, 1000.0f, Camera.Distance);
 
     if(leis::IsDown(Input.Mouse[leis::mouse_button::MOUSE_BUTTON_MIDDLE]))
     {
