@@ -32,8 +32,8 @@ struct vertex
 struct material
 {
     float4 BaseColorFactor = float4(1.0f, 1.0f, 1.0f, 1.0f);
-    f32 MetallicFactor = 0.0f;
-    f32 RoughnessFactor = 0.0f;
+    f32 MetallicFactor = 1.0f;
+    f32 RoughnessFactor = 1.0f;
     u32 BaseColorTexture = 0;
     f32 AlphaCutoff = 0;
     float2 UVScale = float2(1.0f, 1.0f);
