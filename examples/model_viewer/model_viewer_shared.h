@@ -11,6 +11,7 @@ using float4 = glm::vec4;
 using float4x4 = glm::mat4;
 #else
 typedef uint u32;
+typedef float f32;
 #endif
 
 struct frame_data
@@ -28,9 +29,10 @@ struct vertex
 
 struct material
 {
-    float4 BaseColorFactor;
-    u32 BaseColorTexture;
-    u32 Pad[3];
+    float4 BaseColorFactor = float4(1.0f, 1.0f, 1.0f, 1.0f);
+    u32 BaseColorTexture = 0;
+    f32 AlphaCutoff = 0;
+    u32 Pad[1];
 };
 
 struct draw_args
@@ -44,5 +46,6 @@ struct draw_args
 
 #if defined(__cplusplus)
 static_assert(sizeof(vertex) == 32);
+static_assert(sizeof(material) == 28);
 static_assert(sizeof(draw_args) == 96);
 #endif

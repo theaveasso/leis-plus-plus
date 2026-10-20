@@ -43,6 +43,7 @@ struct submesh
     u32 IndexCount;
     u32 VertexOffset;
     u32 MaterialId;
+    bool DoubleSided = false;
     glm::mat4 World;
 };
 
@@ -148,7 +149,7 @@ int main()
         UpdateCamera(Camera, MouseDelta, App.Input);
 
         float4x4 View = GetOrbitCameraView(Camera);
-        float4x4 Proj = glm::perspective(glm::radians(60.0f), Aspect, 0.1f, 100.0f);
+        float4x4 Proj = glm::perspective(glm::radians(60.0f), Aspect, 0.01f, 100.0f);
         Proj[1][1] *= -1;
 
         LightAngle += 0.01f;
@@ -162,6 +163,7 @@ int main()
         leis::BindPSO(Command, App.GraphicsPipeline);
         for(const submesh &Sub : Model.Submeshes)
         {
+            leis::SetCullMode(Command, Sub.DoubleSided ? leis::cull_mode::CULL_MODE_NONE : leis::cull_mode::CULL_MODE_BACK);
             draw_args SubArgs = {
                 .World = Sub.World,
                 .Vertices = GpuModel.Vertices.Gpu + Sub.VertexOffset,
@@ -277,9 +279,15 @@ bool LoadModel(const char *Path, model *Model)
     Model->Materials.push_back({.BaseColorFactor = float4(1.0f), .BaseColorTexture = 0});
     for(size_t I = 0; I < Data->materials_count; ++I)
     {
-        const cgltf_pbr_metallic_roughness &Pbr = Data->materials[I].pbr_metallic_roughness;
+        const cgltf_material &Material = Data->materials[I];
+        const cgltf_pbr_metallic_roughness &Pbr = Material.pbr_metallic_roughness;
+        const cgltf_alpha_mode &AlphaMode = Material.alpha_mode;
         const f32 *Floats = Pbr.base_color_factor;
-        material Mat = {.BaseColorFactor = float4(Floats[0], Floats[1], Floats[2], Floats[3]), .BaseColorTexture = 0};
+        material Mat = {
+            .BaseColorFactor = float4(Floats[0], Floats[1], Floats[2], Floats[3]),
+            .BaseColorTexture = 0,
+            .AlphaCutoff = AlphaMode == cgltf_alpha_mode::cgltf_alpha_mode_mask ? Material.alpha_cutoff : 0.0f,
+        };
 
         const cgltf_texture *Tex = Pbr.base_color_texture.texture;
         if(Tex && Tex->image) Mat.BaseColorTexture = 1 + (u32)cgltf_image_index(Data, Tex->image);
@@ -394,6 +402,7 @@ static void AppendPrimitive(model *Model, const cgltf_data *Data, const cgltf_pr
         .IndexCount = u32(Model->Indices.size()) - FirstIndex,
         .VertexOffset = VertexOffset,
         .MaterialId = Primitive->material ? 1 + (u32)cgltf_material_index(Data, Primitive->material) : 0,
+        .DoubleSided = Primitive->material->double_sided == 1 ? true : false,
         .World = World,
     });
 }
