@@ -36,4 +36,6 @@ void WaitEventsTimeout(window *Window, input *Input, f64 Seconds);
 
 void SetMousePassthrough(window *Window, bool On);
 void PollCursorPosition(window *Window, f32 *X, f32 *Y);
+
+void SetWindowShouldClose(window *Window, bool Value = true);
 } // namespace leis

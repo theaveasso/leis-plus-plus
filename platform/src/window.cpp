@@ -316,4 +316,7 @@ void PollCursorPosition(window *Window, f32 *X, f32 *Y)
     *X = (f32)PX;
     *Y = (f32)PY;
 }
+
+void SetWindowShouldClose(window *Window, bool Value) { glfwSetWindowShouldClose(Window->Handle, Value); }
+
 } // namespace leis
