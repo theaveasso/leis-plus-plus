@@ -29,7 +29,7 @@ inline float3 GetOrbitCameraPosition(const orbit_camera &Camera)
 inline float4x4 GetOrbitCameraView(const orbit_camera &Camera)
 {
     const float3 Position = GetOrbitCameraPosition(Camera);
-    return glm::lookAt(Position, Camera.Target, float3(0.0f, -1.0f, 0.0f));
+    return glm::lookAt(Position, Camera.Target, float3(0.0f, 1.0f, 0.0f));
 }
 
 inline void UpdateCamera(orbit_camera &Camera, float2 MouseDelta, const leis::input &Input)
@@ -48,7 +48,7 @@ inline void UpdateCamera(orbit_camera &Camera, float2 MouseDelta, const leis::in
     {
         const float3 Position = GetOrbitCameraPosition(Camera);
         const float3 Forward = glm::normalize(Camera.Target - Position);
-        const float3 Right = glm::normalize(glm::cross(Forward, float3(0.0f, -1.0f, 0.0f)));
+        const float3 Right = glm::normalize(glm::cross(Forward, float3(0.0f, 1.0f, 0.0f)));
         const float3 Up = glm::normalize(glm::cross(Right, Forward));
         const f32 Scale = Camera.Distance * Camera.PanSpeed * 0.001f;
         Camera.Target -= Right * MouseDelta.x * Scale;

@@ -8,8 +8,8 @@ struct VSOutput {
 
 [[vk::push_constant]] ConstantBuffer<draw_args> Root;
 
-// [[vk::binding(0, 0)]] Texture2D<float4> Textures[];
-// [[vk::binding(0, 1)]] SamplerState Samplers[];
+[[vk::binding(0, 0)]] Texture2D<float4> Textures[];
+[[vk::binding(0, 1)]] SamplerState Samplers[];
 
 [shader("vertex")]
 VSOutput VertMain(uint VertexId : SV_VertexID) {
@@ -27,7 +27,10 @@ VSOutput VertMain(uint VertexId : SV_VertexID) {
 float4 FragMain(VSOutput Input) : SV_Target {
     float3 N = normalize(Input.Normal);
     float3 L = Root.FrameData->LightDir.xyz;
+    float4 BaseColorFactor = Root.Materials->BaseColorFactor;
+    u32 BaseColorTexture = Root.Materials->BaseColorTexture;
+    float4 Texel = Textures[BaseColorTexture].Sample(Samplers[0], Input.UV);
     float NdotL = max(dot(N, L), 0.0);
-    float3 Color = float3(0.8) * (0.1 + NdotL);
-    return float4(Color, 1.0);
+    float Ambient = 0.8;
+    return Texel * BaseColorFactor * (Ambient + NdotL);
 }

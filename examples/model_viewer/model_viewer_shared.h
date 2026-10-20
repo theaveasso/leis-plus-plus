@@ -38,8 +38,8 @@ struct draw_args
     float4x4 World;
     vertex *Vertices;
     u32 *Indices;
-    frame_data *FrameData;
     material *Materials;
+    frame_data *FrameData;
 };
 
 #if defined(__cplusplus)
