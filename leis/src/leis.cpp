@@ -337,6 +337,19 @@ VkAttachmentStoreOp ToVk(store_op Op)
     return VK_ATTACHMENT_STORE_OP_MAX_ENUM;
 }
 
+VkCullModeFlags ToVk(cull_mode Cull)
+{
+    switch(Cull)
+    {
+        case cull_mode::CULL_MODE_NONE: return VK_CULL_MODE_NONE;
+        case cull_mode::CULL_MODE_FRONT: return VK_CULL_MODE_FRONT_BIT;
+        case cull_mode::CULL_MODE_BACK: return VK_CULL_MODE_BACK_BIT;
+        case cull_mode::CULL_MODE_FRONT_ANN_BACK: return VK_CULL_MODE_FRONT_AND_BACK;
+    }
+    assert(!"leis: unsupported cull mode");
+    return VK_CULL_MODE_NONE;
+}
+
 format FromVk(VkFormat Format)
 {
     switch(Format)
@@ -1480,10 +1493,17 @@ void EndRendering(command_buffer *Commands)
     Fn.cmdEndRendering(Commands->Handle);
 }
 
-void BindPSO(command_buffer *Command, const pso *PSO)
+void SetCullMode(command_buffer *Commands, cull_mode CullMode)
 {
-    const vkb::DispatchTable &Fn = Command->State->DispatchTable;
-    const VkCommandBuffer Cmd = Command->Handle;
+    const vkb::DispatchTable &Fn = Commands->State->DispatchTable;
+    const VkCommandBuffer Cmd = Commands->Handle;
+    Fn.cmdSetCullMode(Cmd, ToVk(CullMode));
+}
+
+void BindPSO(command_buffer *Commands, const pso *PSO)
+{
+    const vkb::DispatchTable &Fn = Commands->State->DispatchTable;
+    const VkCommandBuffer Cmd = Commands->Handle;
     Fn.cmdBindShadersEXT(Cmd, PSO->ShaderCount, PSO->Stages, PSO->Shaders);
 
     if(PSO->Stages[0] == VK_SHADER_STAGE_COMPUTE_BIT) return;
@@ -1496,7 +1516,6 @@ void BindPSO(command_buffer *Command, const pso *PSO)
     // RasterizationInfo
     Fn.cmdSetRasterizerDiscardEnable(Cmd, VK_FALSE);
     Fn.cmdSetPolygonModeEXT(Cmd, VK_POLYGON_MODE_FILL);
-    Fn.cmdSetCullMode(Cmd, VK_CULL_MODE_BACK_BIT);
     Fn.cmdSetFrontFace(Cmd, VK_FRONT_FACE_COUNTER_CLOCKWISE);
     Fn.cmdSetDepthBiasEnable(Cmd, VK_FALSE);
     Fn.cmdSetDepthClampEnableEXT(Cmd, VK_FALSE);

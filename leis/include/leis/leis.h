@@ -22,6 +22,14 @@ struct texture;
 struct resource_descriptor_heap;
 struct sampler_descriptor_heap;
 
+enum class cull_mode : u8
+{
+    CULL_MODE_NONE,
+    CULL_MODE_FRONT,
+    CULL_MODE_BACK,
+    CULL_MODE_FRONT_ANN_BACK,
+};
+
 enum class format : u8
 {
     FORMAT_UNDEFINED,
@@ -252,6 +260,7 @@ void PopMarker(command_buffer *Commands);
 void BeginRendering(command_buffer *Commands, const rendering_desc *Desc);
 void EndRendering(command_buffer *Commands);
 void BindPSO(command_buffer *Commands, const pso *PSO);
+void SetCullMode(command_buffer *Commands, cull_mode CullMode);
 void Draw(command_buffer *Commands, const void *Root, u32 RootSize, u32 VertexCount, u32 InstanceCount = 1, u32 FirstVertex = 0, u32 FirstInstance = 0);
 void DrawIndirect(command_buffer *Commands, const void *Root, u32 RootSize, const gpu_heap *Heap, const void *ArgsGpu);
 void Dispatch(command_buffer *Commands, const void *Root, u32 RootSize, u32 GroupCountX, u32 GroupCountY = 1, u32 GroupCountZ = 1);
