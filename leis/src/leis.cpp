@@ -1517,6 +1517,7 @@ void BindPSO(command_buffer *Commands, const pso *PSO)
     // RasterizationInfo
     Fn.cmdSetRasterizerDiscardEnable(Cmd, VK_FALSE);
     Fn.cmdSetPolygonModeEXT(Cmd, VK_POLYGON_MODE_FILL);
+    Fn.cmdSetCullMode(Cmd, VK_CULL_MODE_BACK_BIT);
     Fn.cmdSetFrontFace(Cmd, VK_FRONT_FACE_COUNTER_CLOCKWISE);
     Fn.cmdSetDepthBiasEnable(Cmd, VK_FALSE);
     Fn.cmdSetDepthClampEnableEXT(Cmd, VK_FALSE);
