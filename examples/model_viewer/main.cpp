@@ -115,7 +115,6 @@ int main()
         Camera.Target = (Model.BoundsMin + Model.BoundsMax) * 0.5f;
         const f32 Radius = glm::length(Model.BoundsMax - Model.BoundsMin) * 0.5f;
         Camera.Distance = Radius / sinf(glm::radians(60.f) * 0.5f);
-        printf("camera distance %.f %.f\n", Camera.Distance, Radius);
     }
 
     f32 LightAngle = 0.0f;
