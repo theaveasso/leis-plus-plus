@@ -4,6 +4,7 @@ struct VSOutput {
     float4 Position : SV_Position;
     float3 Normal;
     float2 UV;
+    float4 Color;
 }
 
 [[vk::push_constant]] ConstantBuffer<draw_args> Root;
@@ -20,19 +21,22 @@ VSOutput VertMain(uint VertexId : SV_VertexID) {
     Output.Position = mul(Root.FrameData->ViewProj, WorldPos);
     Output.Normal = mul((float3x3)Root.World, Vertex.Normal);
     Output.UV = Vertex.TexCoord;
+    Output.Color = Vertex.Color;
     return Output;
 }
 
 [shader("fragment")]
-float4 FragMain(VSOutput Input) : SV_Target {
+float4 FragMain(VSOutput Input, bool IsFrontFace : SV_IsFrontFace) : SV_Target {
     float3 N = normalize(Input.Normal);
+    if (!IsFrontFace) N = -N;
+
     float3 L = Root.FrameData->LightDir.xyz;
     float4 BaseColorFactor = Root.Materials->BaseColorFactor;
     u32 BaseColorTexture = Root.Materials->BaseColorTexture;
     float AlphaCutoff = Root.Materials->AlphaCutoff;
-    float4 BaseColor = Textures[BaseColorTexture].Sample(Samplers[0], Input.UV) * BaseColorFactor;
+    float4 BaseColor = Textures[BaseColorTexture].Sample(Samplers[0], Input.UV) * BaseColorFactor * Input.Color;
     if (BaseColor.a < AlphaCutoff) discard;
     float NdotL = max(dot(N, L), 0.0);
-    float Ambient = 0.8;
+    float Ambient = 0.1;
     return float4(BaseColor.rgb * (Ambient + NdotL), BaseColor.a);
 }

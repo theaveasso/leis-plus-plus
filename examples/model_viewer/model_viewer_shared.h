@@ -25,6 +25,7 @@ struct vertex
     float3 Position;
     float3 Normal;
     float2 TexCoord;
+    float4 Color = float4(1.0f, 1.0f, 1.0f, 1.0f);
 };
 
 struct material
@@ -45,7 +46,7 @@ struct draw_args
 };
 
 #if defined(__cplusplus)
-static_assert(sizeof(vertex) == 32);
+static_assert(sizeof(vertex) == 48);
 static_assert(sizeof(material) == 28);
 static_assert(sizeof(draw_args) == 96);
 #endif

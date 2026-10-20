@@ -386,6 +386,7 @@ static void AppendPrimitive(model *Model, const cgltf_data *Data, const cgltf_pr
     UnpackAttribute(PositionAccessor, 3, offsetof(vertex, Position), Out);
     if(const cgltf_accessor *A = cgltf_find_accessor(Primitive, cgltf_attribute_type_normal, 0)) UnpackAttribute(A, 3, offsetof(vertex, Normal), Out);
     if(const cgltf_accessor *A = cgltf_find_accessor(Primitive, cgltf_attribute_type_texcoord, 0)) UnpackAttribute(A, 2, offsetof(vertex, TexCoord), Out);
+    if(const cgltf_accessor *A = cgltf_find_accessor(Primitive, cgltf_attribute_type_color, 0)) UnpackAttribute(A, 4, offsetof(vertex, Color), Out);
 
     u32 FirstIndex = u32(Model->Indices.size());
     if(Primitive->indices)
