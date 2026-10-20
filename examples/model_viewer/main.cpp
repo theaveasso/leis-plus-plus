@@ -52,6 +52,7 @@ struct submesh
 struct image
 {
     u32 Width, Height;
+    bool IsSrgb = false;
     std::vector<u8> Pixels;
 };
 
@@ -166,7 +167,8 @@ int main()
 
         LightAngle += 0.01f;
         FrameData.Cpu[Slot].ViewProj = Proj * View;
-        FrameData.Cpu[Slot].LightDir = float4(glm::normalize(float3(cosf(LightAngle), 0.75f, sinf(LightAngle))), 1.0f);
+        FrameData.Cpu[Slot].LightDir = float4(glm::normalize(float3(cosf(LightAngle), 0.75f, sinf(LightAngle))), 3.0f);
+        FrameData.Cpu[Slot].CameraPosition = GetOrbitCameraPosition(Camera);
 
         leis::rendering_desc RenderingDesc = {.Colors = {{.Clear = {0.0f, 0.0f, 0.0f, 1.0f}}}, .Depth = {.Target = App.Depth}};
         leis::BeginRendering(Command, &RenderingDesc);
@@ -205,6 +207,7 @@ static bool CreateApp(const app_desc *Desc, app *App)
 
     leis::device_desc DeviceDesc = Desc->DeviceDesc;
     DeviceDesc.Window = leis::GetNativeWindow(App->Window);
+    DeviceDesc.DesiredSwapchainFormat = leis::format::FORMAT_BGRA8_SRGB;
     if(App->Device = leis::InitDevice(&DeviceDesc); !App->Device) return false;
 
     if(App->Heap = leis::CreateGpuHeap(App->Device, HEAP_SIZE); !App->Heap.Owner) return false;
@@ -297,6 +300,8 @@ bool LoadModel(const char *Path, model *Model)
         const f32 *Floats = Pbr.base_color_factor;
         material Mat = {
             .BaseColorFactor = float4(Floats[0], Floats[1], Floats[2], Floats[3]),
+            .MetallicFactor = Pbr.metallic_factor,
+            .RoughnessFactor = Pbr.roughness_factor,
             .BaseColorTexture = 0,
             .AlphaCutoff = AlphaMode == cgltf_alpha_mode::cgltf_alpha_mode_mask ? Material.alpha_cutoff : 0.0f,
         };
@@ -308,7 +313,12 @@ bool LoadModel(const char *Path, model *Model)
         }
 
         const cgltf_texture *Tex = Pbr.base_color_texture.texture;
-        if(Tex && Tex->image) Mat.BaseColorTexture = 1 + (u32)cgltf_image_index(Data, Tex->image);
+        if(Tex && Tex->image)
+        {
+            Mat.BaseColorTexture = 1 + (u32)cgltf_image_index(Data, Tex->image);
+            Model->Images[Mat.BaseColorTexture].IsSrgb = true;
+        }
+
         Model->Materials.push_back(Mat);
     }
     BuildModel(Data, Model);
@@ -339,7 +349,7 @@ static bool UploadModel(app *App, u64 *Offset, const model &Model, gpu_model *Gp
         leis::texture_desc TextureDesc = {
             .Width = Image.Width,
             .Height = Image.Height,
-            .Format = leis::format::FORMAT_RGBA8_UNORM,
+            .Format = Image.IsSrgb ? leis::format::FORMAT_RGBA8_SRGB : leis::format::FORMAT_RGBA8_UNORM,
             .Usage = leis::texture_usage::TEXTURE_USAGE_SAMPLED //
                 | leis::texture_usage::TEXTURE_USAGE_TRANSFER_DST //
                 | leis::texture_usage::TEXTURE_USAGE_TRANSFER_SRC,
