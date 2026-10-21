@@ -156,9 +156,9 @@ struct input
 {
     button Keys[key::KEY_COUNT];
     button Mouse[mouse_button::MOUSE_BUTTON_COUNT];
-    f32 MouseX;
-    f32 MouseY;
-    f32 WheelY;
+    f32 MouseX = 0.0f;
+    f32 MouseY = 0.0f;
+    f32 WheelY = 0.0f;
 };
 
 inline bool IsDown(button Button) { return Button.EndedDown; }
