@@ -344,7 +344,7 @@ static bool UploadModel(app *App, u64 *Offset, const model &Model, gpu_model *Gp
         u32 BBP = Image.Width * Image.Height * 4;
         memcpy(Staging.Range.Cpu + ImageOffset, Image.Pixels.data(), BBP);
 
-        int MipCount = std::bit_width(Max(Image.Width, Image.Height));
+        int MipCount = std::bit_width(glm::max(Image.Width, Image.Height));
 
         leis::texture_desc TextureDesc = {
             .Width = Image.Width,

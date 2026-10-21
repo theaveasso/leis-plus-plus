@@ -1,10 +1,19 @@
 #include "leis/leis.h"
-#include "leis/math.h"
+#include "leis/types.h"
 #include "leis/utils.h"
 
 #include <cassert>
 #include <cstdio>
 #include <vector>
+
+#if defined(_WIN32)
+#if !defined(NOMINMAX)
+#define NOMINMAX
+#endif
+#if !defined(WIN32_LEAN_AND_MEAN)
+#define WIN32_LEAN_AND_MEAN
+#endif
+#endif
 
 // clang-format off
 #define VK_USE_PLATFORM_WIN32_KHR
@@ -1611,8 +1620,8 @@ void CopyMemoryToTexture(command_buffer *Commands, const gpu_heap *Heap, const v
 {
     assert(MipLevel < Dst->MipLevels);
     const vkb::DispatchTable &Fn = Commands->State->DispatchTable;
-    const u32 Width = Max(Dst->Width >> MipLevel, 1u);
-    const u32 Height = Max(Dst->Height >> MipLevel, 1u);
+    const u32 Width = glm::max(Dst->Width >> MipLevel, 1u);
+    const u32 Height = glm::max(Dst->Height >> MipLevel, 1u);
     const u64 ByteCount = (u64)Width * Height * BytesPerPixel(Dst->Format);
     const u64 Offset = HeapOffset(Heap, SrcGpu, ByteCount);
 
@@ -1642,10 +1651,10 @@ void GenerateMips(command_buffer *Commands, texture *Texture)
     leis::Barrier(Commands);
     for(u32 I = 1; I < Texture->MipLevels; ++I)
     {
-        const u32 SrcWidth = Max(Texture->Width >> (I - 1), 1u);
-        const u32 SrcHeight = Max(Texture->Height >> (I - 1), 1u);
-        const u32 DstWidth = Max(Texture->Width >> I, 1u);
-        const u32 DstHeight = Max(Texture->Height >> I, 1u);
+        const u32 SrcWidth = glm::max(Texture->Width >> (I - 1), 1u);
+        const u32 SrcHeight = glm::max(Texture->Height >> (I - 1), 1u);
+        const u32 DstWidth = glm::max(Texture->Width >> I, 1u);
+        const u32 DstHeight = glm::max(Texture->Height >> I, 1u);
         const VkImageBlit2 Region = {
             .sType = VK_STRUCTURE_TYPE_IMAGE_BLIT_2,
             .srcSubresource = {.aspectMask = AspectOf(Texture->Format), .mipLevel = I - 1, .layerCount = 1},

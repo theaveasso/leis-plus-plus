@@ -1,7 +1,6 @@
 #pragma once
 
 #include <glm/gtc/matrix_transform.hpp>
-#include <leis/math.h>
 #include <leis/platform/input.h>
 
 #include "model_viewer_shared.h"
@@ -39,10 +38,10 @@ inline void UpdateCamera(orbit_camera &Camera, float2 MouseDelta, const leis::in
         Camera.Yaw += (f32)MouseDelta.x * Camera.RotationSpeed;
         Camera.Pitch -= (f32)MouseDelta.y * Camera.RotationSpeed;
     }
-    Camera.Pitch = Clamp(-1.55f, 1.55f, Camera.Pitch);
+    Camera.Pitch = glm::clamp(Camera.Pitch, -1.55f, 1.55f);
 
     Camera.Distance *= expf(-Input.WheelY * 0.1f);
-    Camera.Distance = Clamp(0.05f, 1000.0f, Camera.Distance);
+    Camera.Distance = glm::clamp(Camera.Distance, 0.05f, 1000.0f);
 
     if(leis::IsDown(Input.Mouse[leis::mouse_button::MOUSE_BUTTON_MIDDLE]))
     {
