@@ -1,4 +1,4 @@
-param([string]$Preset = "debug")
+param([string]$Preset = "debug", [string]$Target = "")
 $ErrorActionPreference = "Stop"
 
 if (-not $env:VSCMD_VER) {
@@ -13,5 +13,6 @@ if (-not (Test-Path "build/$Preset/build.ninja")) {
     if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
 }
 
-cmake --build --preset $Preset
+if ($Target) { cmake --build --preset $Preset --target $Target }
+else { cmake --build --preset $Preset }
 exit $LASTEXITCODE
