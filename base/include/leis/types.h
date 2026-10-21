@@ -1,7 +1,9 @@
 #pragma once
 
+#include <glm/glm.hpp>
 #include <stdint.h>
 
+#if defined(__cplusplus)
 typedef uint8_t u8;
 typedef uint16_t u16;
 typedef uint32_t u32;
@@ -13,6 +15,7 @@ typedef int64_t s64;
 typedef float f32;
 typedef double f64;
 typedef uintptr_t umm;
+#endif
 
 static_assert(sizeof(f32) == 4);
 static_assert(sizeof(f64) == 8);
@@ -33,3 +36,13 @@ using ::u64;
 using ::u8;
 using ::umm;
 } // namespace leis
+
+#if defined(__cplusplus)
+using float2 = glm::vec2;
+using float3 = glm::vec3;
+using float4 = glm::vec4;
+using float4x4 = glm::mat4;
+#else
+typedef uint u32;
+typedef float f32;
+#endif
