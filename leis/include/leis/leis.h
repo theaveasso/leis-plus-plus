@@ -97,6 +97,19 @@ enum class store_op : u8
     STORE_OP_DONT_CARE,
 };
 
+using native_proc = void (*)();
+
+struct native_device
+{
+    void *Instance = nullptr;
+    native_proc GetInstanceProcAddr = nullptr;
+    void *PhysicalDevice = nullptr;
+    void *Device = nullptr;
+    void *Queue = nullptr;
+    u32 QueueFamily = ~0u;
+    u32 ImageCount = 0;
+};
+
 struct device_desc
 {
     native_window Window = {};
@@ -202,6 +215,7 @@ struct rendering_desc
 void DestroyDevice(device *Device);
 void WaitIdle(device *Device);
 
+[[nodiscard]] native_device GetNativeDevice(const device *Device);
 void GetSwapchainExtent(const device *Device, int *Width, int *Height);
 format GetSwapchainFormat(const device *Device);
 

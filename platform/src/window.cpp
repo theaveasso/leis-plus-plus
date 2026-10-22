@@ -1,6 +1,7 @@
 #include "leis/platform/window.h"
 #include "leis/platform/input.h"
 
+#include <cassert>
 #include <stdio.h>
 
 #include <GLFW/glfw3.h>
@@ -288,6 +289,12 @@ native_window GetNativeWindow(window *Window)
 #else
     return {};
 #endif
+}
+
+void *GetGlfwWindow(window *Window)
+{
+    assert(Window);
+    return Window->Handle;
 }
 
 void GetWindowPosition(window *Window, int *XPos, int *YPos) { glfwGetWindowPos(Window->Handle, XPos, YPos); }

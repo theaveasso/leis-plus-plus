@@ -961,6 +961,20 @@ void WaitIdle(device *Device)
     }
 }
 
+native_device GetNativeDevice(const device *Device)
+{
+    assert(Device);
+    return {
+        .Instance = Device->Instance.instance,
+        .GetInstanceProcAddr = reinterpret_cast<native_proc>(Device->Instance.fp_vkGetInstanceProcAddr),
+        .PhysicalDevice = Device->PhysicalDevice.physical_device,
+        .Device = Device->LogicalDevice.device,
+        .Queue = Device->Queue,
+        .QueueFamily = Device->QueueFamily,
+        .ImageCount = Device->PresentContextCount,
+    };
+}
+
 void GetSwapchainExtent(const device *Device, int *Width, int *Height)
 {
     *Width = (int)Device->Swapchain.extent.width;

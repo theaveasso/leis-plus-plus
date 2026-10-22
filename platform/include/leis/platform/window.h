@@ -23,6 +23,7 @@ struct window_desc
 void CloseWindow(window *Window);
 
 [[nodiscard]] native_window GetNativeWindow(window *Window);
+[[nodiscard]] void *GetGlfwWindow(window *Window);
 void GetWindowPosition(window *Window, int *XPos, int *YPos);
 void SetWindowPosition(window *Window, int XPos, int YPos);
 
