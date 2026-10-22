@@ -6,7 +6,8 @@
     "glm",
     "stb",
     "vk-bootstrap",
-    "box2d"
+    "box2d",
+    "lua"
   ],
   "overrides": [
     {
