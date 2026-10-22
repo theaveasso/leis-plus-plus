@@ -965,6 +965,7 @@ native_device GetNativeDevice(const device *Device)
 {
     assert(Device);
     return {
+        .ApiVersion = Device->Instance.api_version,
         .Instance = Device->Instance.instance,
         .GetInstanceProcAddr = reinterpret_cast<native_proc>(Device->Instance.fp_vkGetInstanceProcAddr),
         .PhysicalDevice = Device->PhysicalDevice.physical_device,
@@ -972,7 +973,14 @@ native_device GetNativeDevice(const device *Device)
         .Queue = Device->Queue,
         .QueueFamily = Device->QueueFamily,
         .ImageCount = Device->PresentContextCount,
+        .Format = (u32)ToVk(Device->SwapchainFormat),
     };
+}
+
+[[nodiscard]] void *GetNativeCommandBuffer(const command_buffer *Command)
+{
+    assert(Command);
+    return Command->Handle;
 }
 
 void GetSwapchainExtent(const device *Device, int *Width, int *Height)

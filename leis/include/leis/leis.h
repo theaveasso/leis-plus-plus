@@ -101,6 +101,7 @@ using native_proc = void (*)();
 
 struct native_device
 {
+    u32 ApiVersion = ~0u;
     void *Instance = nullptr;
     native_proc GetInstanceProcAddr = nullptr;
     void *PhysicalDevice = nullptr;
@@ -108,6 +109,7 @@ struct native_device
     void *Queue = nullptr;
     u32 QueueFamily = ~0u;
     u32 ImageCount = 0;
+    u32 Format = ~0u;
 };
 
 struct device_desc
@@ -216,6 +218,7 @@ void DestroyDevice(device *Device);
 void WaitIdle(device *Device);
 
 [[nodiscard]] native_device GetNativeDevice(const device *Device);
+[[nodiscard]] void *GetNativeCommandBuffer(const command_buffer *Command);
 void GetSwapchainExtent(const device *Device, int *Width, int *Height);
 format GetSwapchainFormat(const device *Device);
 
