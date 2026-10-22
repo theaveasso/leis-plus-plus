@@ -1,13 +1,17 @@
 {
-  "builtin-baseline": "0bc1a55f422ceb190877234b3ba88c372f04c485",
+  "builtin-baseline": "67972e92edd181d433927b42d8ab4bfa52ac164a",
   "dependencies": [
+    "box2d",
     "cgltf",
     "glfw3",
     "glm",
+    "lua",
     "stb",
     "vk-bootstrap",
-    "box2d",
-    "lua"
+    {
+      "name": "imgui",
+      "features": ["glfw-binding", "vulkan-binding"]
+    }
   ],
   "overrides": [
     {
