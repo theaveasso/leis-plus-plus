@@ -88,12 +88,9 @@ enum class store_op : u8 {
     STORE_OP_DONT_CARE,
 };
 
-using native_proc = void (*)();
-
 struct native_device {
     u32 ApiVersion = ~0u;
     void* Instance = nullptr;
-    native_proc GetInstanceProcAddr = nullptr;
     void* PhysicalDevice = nullptr;
     void* Device = nullptr;
     void* Queue = nullptr;
