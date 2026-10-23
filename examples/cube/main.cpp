@@ -1,12 +1,10 @@
+#include "cube_shared.h"
+
 #include <cstdlib>
-
 #include <glm/gtc/matrix_transform.hpp>
-
 #include <leis/leis.h>
 #include <leis/platform/file.h>
 #include <leis/platform/window.h>
-
-#include "cube_shared.h"
 
 constexpr int WINDOW_WIDTH = 640;
 constexpr int WINDOW_HEIGHT = 480;
@@ -57,16 +55,16 @@ constexpr u32 CUBE_INDICES[36] = {
 
 constexpr u32 TEX_SIZE = 64;
 
-int main()
-{
+int main() {
     const leis::window_desc WindowDesc = {.Width = WINDOW_WIDTH, .Height = WINDOW_HEIGHT, .Title = "Leis Cube"};
-    leis::window *Window = leis::OpenWindow(&WindowDesc);
-    if(!Window) return EXIT_FAILURE;
+    leis::window* Window = leis::OpenWindow(&WindowDesc);
+    if (!Window) {
+        return EXIT_FAILURE;
+    }
 
     leis::device_desc DeviceDesc = {.Window = leis::GetNativeWindow(Window), .ApplicationName = "Leis Cube"};
-    leis::device *Device = leis::InitDevice(&DeviceDesc);
-    if(!Device)
-    {
+    leis::device* Device = leis::InitDevice(&DeviceDesc);
+    if (!Device) {
         leis::CloseWindow(Window);
         return EXIT_FAILURE;
     }
@@ -78,9 +76,8 @@ int main()
         .EnableDepthTest = true,
         .DepthFormat = leis::format::FORMAT_D32_FLOAT,
     };
-    leis::pso *Pipeline = leis::CreateGraphicsPSO(Device, &PipelineDesc);
-    if(!Pipeline)
-    {
+    leis::pso* Pipeline = leis::CreateGraphicsPSO(Device, &PipelineDesc);
+    if (!Pipeline) {
         leis::DestroyDevice(Device);
         leis::CloseWindow(Window);
         return EXIT_FAILURE;
@@ -93,10 +90,9 @@ int main()
     leis::gpu_cpu_range<u32> Indices = leis::Allocate<u32>(&Heap, &Offset, std::size(CUBE_INDICES));
     memcpy(Indices.Cpu, CUBE_INDICES, sizeof(CUBE_INDICES));
 
-    leis::resource_descriptor_heap *ResourceHeap = leis::CreateResourceDescriptorHeap(Device, 1);
-    leis::sampler_descriptor_heap *SamplerHeap = leis::CreateSamplerDescriptorHeap(Device, 1);
-    if(!ResourceHeap || !SamplerHeap)
-    {
+    leis::resource_descriptor_heap* ResourceHeap = leis::CreateResourceDescriptorHeap(Device, 1);
+    leis::sampler_descriptor_heap* SamplerHeap = leis::CreateSamplerDescriptorHeap(Device, 1);
+    if (!ResourceHeap || !SamplerHeap) {
         leis::DestroyGpuHeap(&Heap);
         leis::DestroyDevice(Device);
         leis::CloseWindow(Window);
@@ -104,17 +100,15 @@ int main()
     }
 
     leis::gpu_cpu_range<u32> Pixels = leis::Allocate<u32>(&Heap, &Offset, TEX_SIZE * TEX_SIZE);
-    for(u32 Y = 0; Y < TEX_SIZE; ++Y)
-    {
-        for(u32 X = 0; X < TEX_SIZE; ++X)
-        {
+    for (u32 Y = 0; Y < TEX_SIZE; ++Y) {
+        for (u32 X = 0; X < TEX_SIZE; ++X) {
             const u32 Checker = ((X / 8) ^ (Y / 8)) & 1;
             Pixels.Cpu[Y * TEX_SIZE + X] = Checker ? 0xFF00FFFF : 0xFFFF00FF;
         }
     }
 
     leis::timeline_point Completion = {.Semaphore = leis::CreateTimelineSemaphore(Device)};
-    leis::command_pool *Pools[2] = {leis::CreateCommandPool(Device), leis::CreateCommandPool(Device)};
+    leis::command_pool* Pools[2] = {leis::CreateCommandPool(Device), leis::CreateCommandPool(Device)};
 
     const leis::texture_desc TextureDesc = {
         .Width = TEX_SIZE,
@@ -122,8 +116,8 @@ int main()
         .Format = leis::format::FORMAT_BGRA8_UNORM,
         .Usage = leis::texture_usage::TEXTURE_USAGE_SAMPLED | leis::texture_usage::TEXTURE_USAGE_TRANSFER_DST,
     };
-    leis::command_buffer *Upload = leis::BeginCommands(Pools[0]);
-    leis::texture *Texture = leis::CreateTexture(Upload, &TextureDesc);
+    leis::command_buffer* Upload = leis::BeginCommands(Pools[0]);
+    leis::texture* Texture = leis::CreateTexture(Upload, &TextureDesc);
     leis::CopyMemoryToTexture(Upload, &Heap, Pixels.Gpu, Texture);
     leis::Barrier(Upload);
     leis::EndCommands(Upload);
@@ -142,25 +136,27 @@ int main()
 
     float3 Axis = {0, 1, 0};
 
-    leis::texture *Depth = nullptr;
+    leis::texture* Depth = nullptr;
     int DepthWidth = 0, DepthHeight = 0;
 
-    while(!leis::WindowShouldClose(Window))
-    {
+    while (!leis::WindowShouldClose(Window)) {
         leis::PumpEvents(Window);
-        if(Completion.Value >= 2) leis::WaitTimeline({.Semaphore = Completion.Semaphore, .Value = Completion.Value - 1});
-        leis::command_pool *Pool = Pools[Completion.Value % 2];
+        if (Completion.Value >= 2) {
+            leis::WaitTimeline({.Semaphore = Completion.Semaphore, .Value = Completion.Value - 1});
+        }
+        leis::command_pool* Pool = Pools[Completion.Value % 2];
         leis::ResetCommandPool(Pool);
-        leis::command_buffer *Cmd = leis::BeginCommands(Pool);
+        leis::command_buffer* Cmd = leis::BeginCommands(Pool);
         leis::BindResourceDescriptorHeap(Cmd, ResourceHeap);
         leis::BindSamplerDescriptorHeap(Cmd, SamplerHeap);
 
         int Width = 0, Height = 0;
         leis::GetSwapchainExtent(Device, &Width, &Height);
 
-        if(!leis::Acquire(Cmd)) continue;
-        if(!Depth || DepthWidth != Width || DepthHeight != Height)
-        {
+        if (!leis::Acquire(Cmd)) {
+            continue;
+        }
+        if (!Depth || DepthWidth != Width || DepthHeight != Height) {
             leis::WaitIdle(Device);
             leis::DestroyTexture(Depth);
             leis::texture_desc DepthDesc = {

@@ -1,24 +1,21 @@
+#include "deferred_shared.h"
+
 #include <cstdlib>
-
 #include <glm/gtc/matrix_transform.hpp>
-
 #include <leis/leis.h>
 #include <leis/platform/file.h>
 #include <leis/platform/window.h>
 
-#include "deferred_shared.h"
-
 constexpr int WINDOW_WIDTH = 640;
 constexpr int WINDOW_HEIGHT = 480;
 
-struct pipelines
-{
-    leis::pso *GBufferPipeline = nullptr;
-    leis::pso *LightingPipeline = nullptr;
+struct pipelines {
+    leis::pso* GBufferPipeline = nullptr;
+    leis::pso* LightingPipeline = nullptr;
 };
 
-static bool CreatePipelines(leis::device *Device, pipelines *OutPipeline);
-static void DestroyPipelines(pipelines *Pipeline);
+static bool CreatePipelines(leis::device* Device, pipelines* OutPipeline);
+static void DestroyPipelines(pipelines* Pipeline);
 
 // clang-format off
 constexpr vertex CUBE_VERTICES[24] = {
@@ -66,23 +63,22 @@ constexpr u32 CUBE_INDICES[36] = {
 
 constexpr u32 TEX_SIZE = 64;
 
-int main()
-{
+int main() {
     const leis::window_desc WindowDesc = {.Width = WINDOW_WIDTH, .Height = WINDOW_HEIGHT, .Title = "Leis Cube"};
-    leis::window *Window = leis::OpenWindow(&WindowDesc);
-    if(!Window) return EXIT_FAILURE;
+    leis::window* Window = leis::OpenWindow(&WindowDesc);
+    if (!Window) {
+        return EXIT_FAILURE;
+    }
 
     leis::device_desc DeviceDesc = {.Window = leis::GetNativeWindow(Window), .ApplicationName = "Leis Cube"};
-    leis::device *Device = leis::InitDevice(&DeviceDesc);
-    if(!Device)
-    {
+    leis::device* Device = leis::InitDevice(&DeviceDesc);
+    if (!Device) {
         leis::CloseWindow(Window);
         return EXIT_FAILURE;
     }
 
     pipelines DeferredPipelines = {};
-    if(!CreatePipelines(Device, &DeferredPipelines))
-    {
+    if (!CreatePipelines(Device, &DeferredPipelines)) {
         DestroyPipelines(&DeferredPipelines);
         leis::DestroyDevice(Device);
         leis::CloseWindow(Window);
@@ -100,10 +96,9 @@ int main()
 
     leis::gpu_cpu_range<object_data> Objects = leis::Allocate<object_data>(&Heap, &Offset, 2);
 
-    leis::resource_descriptor_heap *ResourceHeap = leis::CreateResourceDescriptorHeap(Device, 8);
-    leis::sampler_descriptor_heap *SamplerHeap = leis::CreateSamplerDescriptorHeap(Device, 1);
-    if(!ResourceHeap || !SamplerHeap)
-    {
+    leis::resource_descriptor_heap* ResourceHeap = leis::CreateResourceDescriptorHeap(Device, 8);
+    leis::sampler_descriptor_heap* SamplerHeap = leis::CreateSamplerDescriptorHeap(Device, 1);
+    if (!ResourceHeap || !SamplerHeap) {
         leis::DestroyGpuHeap(&Heap);
         leis::DestroyDevice(Device);
         leis::CloseWindow(Window);
@@ -111,17 +106,15 @@ int main()
     }
 
     leis::gpu_cpu_range<u32> Pixels = leis::Allocate<u32>(&Heap, &Offset, TEX_SIZE * TEX_SIZE);
-    for(u32 Y = 0; Y < TEX_SIZE; ++Y)
-    {
-        for(u32 X = 0; X < TEX_SIZE; ++X)
-        {
+    for (u32 Y = 0; Y < TEX_SIZE; ++Y) {
+        for (u32 X = 0; X < TEX_SIZE; ++X) {
             const u32 Checker = ((X / 8) ^ (Y / 8)) & 1;
             Pixels.Cpu[Y * TEX_SIZE + X] = Checker ? 0xFF00FFFF : 0xFFFF00FF;
         }
     }
 
     leis::timeline_point Completion = {.Semaphore = leis::CreateTimelineSemaphore(Device)};
-    leis::command_pool *Pools[2] = {leis::CreateCommandPool(Device), leis::CreateCommandPool(Device)};
+    leis::command_pool* Pools[2] = {leis::CreateCommandPool(Device), leis::CreateCommandPool(Device)};
 
     const leis::texture_desc TextureDesc = {
         .Width = TEX_SIZE,
@@ -129,8 +122,8 @@ int main()
         .Format = leis::format::FORMAT_BGRA8_UNORM,
         .Usage = leis::texture_usage::TEXTURE_USAGE_SAMPLED | leis::texture_usage::TEXTURE_USAGE_TRANSFER_DST,
     };
-    leis::command_buffer *Upload = leis::BeginCommands(Pools[0]);
-    leis::texture *Texture = leis::CreateTexture(Upload, &TextureDesc);
+    leis::command_buffer* Upload = leis::BeginCommands(Pools[0]);
+    leis::texture* Texture = leis::CreateTexture(Upload, &TextureDesc);
     leis::CopyMemoryToTexture(Upload, &Heap, Pixels.Gpu, Texture);
     leis::Barrier(Upload);
 
@@ -146,9 +139,9 @@ int main()
 
     float3 Axis = {0, 1, 0};
 
-    leis::texture *Albedo = nullptr;
-    leis::texture *Normal = nullptr;
-    leis::texture *Depth = nullptr;
+    leis::texture* Albedo = nullptr;
+    leis::texture* Normal = nullptr;
+    leis::texture* Depth = nullptr;
     int RTWidth = 0, RTHeight = 0;
 
     cube_root CubeRoot = {
@@ -159,23 +152,25 @@ int main()
 
     lighting_root LightRoot = {.AlbedoIndex = 1, .NormalIndex = 2, .DepthIndex = 3};
 
-    while(!leis::WindowShouldClose(Window))
-    {
+    while (!leis::WindowShouldClose(Window)) {
         leis::PumpEvents(Window);
-        if(Completion.Value >= 2) leis::WaitTimeline({.Semaphore = Completion.Semaphore, .Value = Completion.Value - 1});
-        leis::command_pool *Pool = Pools[Completion.Value % 2];
+        if (Completion.Value >= 2) {
+            leis::WaitTimeline({.Semaphore = Completion.Semaphore, .Value = Completion.Value - 1});
+        }
+        leis::command_pool* Pool = Pools[Completion.Value % 2];
         leis::ResetCommandPool(Pool);
-        leis::command_buffer *Cmd = leis::BeginCommands(Pool);
+        leis::command_buffer* Cmd = leis::BeginCommands(Pool);
         leis::BindResourceDescriptorHeap(Cmd, ResourceHeap);
         leis::BindSamplerDescriptorHeap(Cmd, SamplerHeap);
 
-        if(!leis::Acquire(Cmd)) continue;
+        if (!leis::Acquire(Cmd)) {
+            continue;
+        }
 
         int Width = 0, Height = 0;
         leis::GetSwapchainExtent(Device, &Width, &Height);
 
-        if(!Albedo || !Normal || !Depth || RTWidth != Width || RTHeight != Height)
-        {
+        if (!Albedo || !Normal || !Depth || RTWidth != Width || RTHeight != Height) {
             leis::WaitIdle(Device);
             leis::DestroyTexture(Albedo);
             leis::DestroyTexture(Normal);
@@ -258,28 +253,29 @@ int main()
     return EXIT_SUCCESS;
 }
 
-static bool CreatePipelines(leis::device *Device, pipelines *OutPipeline)
-{
-    const leis::graphics_pso_desc GBufferDesc = {.VertexSpv = leis::ReadSpv("gbuffer.vert.spv"),
+static bool CreatePipelines(leis::device* Device, pipelines* OutPipeline) {
+    const leis::graphics_pso_desc GBufferDesc = {
+        .VertexSpv = leis::ReadSpv("gbuffer.vert.spv"),
         .FragmentSpv = leis::ReadSpv("gbuffer.frag.spv"),
         .ColorFormats = {leis::format::FORMAT_BGRA8_UNORM, leis::format::FORMAT_RGBA16_FLOAT},
         .ColorCount = 2,
         .EnableDepthTest = true,
-        .DepthFormat = leis::format::FORMAT_D32_FLOAT};
+        .DepthFormat = leis::format::FORMAT_D32_FLOAT
+    };
     OutPipeline->GBufferPipeline = leis::CreateGraphicsPSO(Device, &GBufferDesc);
-    if(!OutPipeline->GBufferPipeline)
-    {
+    if (!OutPipeline->GBufferPipeline) {
         fprintf(stderr, "main: CreatePipelines gbuffer pipeline failed\n");
         return false;
     }
 
-    const leis::graphics_pso_desc LightingDesc = {.VertexSpv = leis::ReadSpv("lighting.vert.spv"),
+    const leis::graphics_pso_desc LightingDesc = {
+        .VertexSpv = leis::ReadSpv("lighting.vert.spv"),
         .FragmentSpv = leis::ReadSpv("lighting.frag.spv"),
         .ColorFormats = {leis::GetSwapchainFormat(Device)},
-        .ColorCount = 1};
+        .ColorCount = 1
+    };
     OutPipeline->LightingPipeline = leis::CreateGraphicsPSO(Device, &LightingDesc);
-    if(!OutPipeline->LightingPipeline)
-    {
+    if (!OutPipeline->LightingPipeline) {
         fprintf(stderr, "main: CreatePipelines lighting pipeline failed\n");
         return false;
     }
@@ -287,9 +283,10 @@ static bool CreatePipelines(leis::device *Device, pipelines *OutPipeline)
     return true;
 }
 
-static void DestroyPipelines(pipelines *Pipeline)
-{
-    if(!Pipeline) return;
+static void DestroyPipelines(pipelines* Pipeline) {
+    if (!Pipeline) {
+        return;
+    }
     leis::DestroyPSO(Pipeline->GBufferPipeline);
     leis::DestroyPSO(Pipeline->LightingPipeline);
     *Pipeline = {};

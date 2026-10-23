@@ -19,10 +19,9 @@ typedef uintptr_t umm;
 
 static_assert(sizeof(f32) == 4);
 static_assert(sizeof(f64) == 8);
-static_assert(sizeof(void *) == 8);
+static_assert(sizeof(void*) == 8);
 
-namespace leis
-{
+namespace leis {
 using ::f32;
 using ::f64;
 using ::s16;

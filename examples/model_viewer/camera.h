@@ -1,12 +1,11 @@
 #pragma once
 
+#include "model_viewer_shared.h"
+
 #include <glm/gtc/matrix_transform.hpp>
 #include <leis/platform/input.h>
 
-#include "model_viewer_shared.h"
-
-struct orbit_camera
-{
+struct orbit_camera {
     float3 Target = float3(0.0f);
 
     f32 Yaw = 0.0f;
@@ -18,23 +17,19 @@ struct orbit_camera
     f32 PanSpeed = 1.0f;
 };
 
-inline float3 GetOrbitCameraPosition(const orbit_camera &Camera)
-{
+inline float3 GetOrbitCameraPosition(const orbit_camera& Camera) {
     const f32 CosPitch = cosf(Camera.Pitch);
     const float3 Offset = {Camera.Distance * CosPitch * sinf(Camera.Yaw), Camera.Distance * sinf(Camera.Pitch), Camera.Distance * CosPitch * cosf(Camera.Yaw)};
     return Camera.Target + Offset;
 }
 
-inline float4x4 GetOrbitCameraView(const orbit_camera &Camera)
-{
+inline float4x4 GetOrbitCameraView(const orbit_camera& Camera) {
     const float3 Position = GetOrbitCameraPosition(Camera);
     return glm::lookAt(Position, Camera.Target, float3(0.0f, 1.0f, 0.0f));
 }
 
-inline void UpdateCamera(orbit_camera &Camera, float2 MouseDelta, const leis::input &Input)
-{
-    if(leis::IsDown(Input.Mouse[leis::mouse_button::MOUSE_BUTTON_LEFT]))
-    {
+inline void UpdateCamera(orbit_camera& Camera, float2 MouseDelta, const leis::input& Input) {
+    if (leis::IsDown(Input.Mouse[leis::mouse_button::MOUSE_BUTTON_LEFT])) {
         Camera.Yaw += (f32)MouseDelta.x * Camera.RotationSpeed;
         Camera.Pitch -= (f32)MouseDelta.y * Camera.RotationSpeed;
     }
@@ -43,8 +38,7 @@ inline void UpdateCamera(orbit_camera &Camera, float2 MouseDelta, const leis::in
     Camera.Distance *= expf(-Input.WheelY * 0.1f);
     Camera.Distance = glm::clamp(Camera.Distance, 0.05f, 1000.0f);
 
-    if(leis::IsDown(Input.Mouse[leis::mouse_button::MOUSE_BUTTON_MIDDLE]))
-    {
+    if (leis::IsDown(Input.Mouse[leis::mouse_button::MOUSE_BUTTON_MIDDLE])) {
         const float3 Position = GetOrbitCameraPosition(Camera);
         const float3 Forward = glm::normalize(Camera.Target - Position);
         const float3 Right = glm::normalize(glm::cross(Forward, float3(0.0f, 1.0f, 0.0f)));

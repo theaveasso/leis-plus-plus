@@ -1,53 +1,98 @@
+---
+# Requires clang-format 16 or later.
 BasedOnStyle: LLVM
-Language: Cpp
-Standard: c++20
-ColumnLimit: 160
+
+# Indentation
 IndentWidth: 4
 TabWidth: 4
 UseTab: Never
-ContinuationIndentWidth: 4
-AccessModifierOffset: -4
 IndentCaseLabels: true
-IndentPPDirectives: None
+IndentCaseBlocks: false
 NamespaceIndentation: None
-BreakBeforeBraces: Allman
-AllowShortFunctionsOnASingleLine: All
-AllowShortIfStatementsOnASingleLine: WithoutElse
-AllowShortLoopsOnASingleLine: true
+AccessModifierOffset: -4
+IndentAccessModifiers: false
+IndentWrappedFunctionNames: false
+LambdaBodyIndentation: Signature
+
+# Line length
+ColumnLimit: 160
+
+# Braces — Attach (K&R / same-line)
+BreakBeforeBraces: Attach
+
+# Short constructs
+AllowShortFunctionsOnASingleLine: Empty
 AllowShortBlocksOnASingleLine: Empty
-AllowShortCaseLabelsOnASingleLine: true
-AllowShortLambdasOnASingleLine: All
+AllowShortIfStatementsOnASingleLine: Never
+AllowShortLoopsOnASingleLine: false
+AllowShortCaseLabelsOnASingleLine: false
+AllowShortLambdasOnASingleLine: Inline
 AllowShortEnumsOnASingleLine: false
-AlwaysBreakAfterReturnType: None
-AlwaysBreakTemplateDeclarations: Yes
-AlignConsecutiveAssignments: None
-AlignConsecutiveDeclarations: None
-AlignConsecutiveMacros: None
-AlignConsecutiveBitFields: None
-AlignTrailingComments: false
-AlignEscapedNewlines: DontAlign
-AlignOperands: DontAlign
-AlignAfterOpenBracket: DontAlign
-SpaceBeforeParens: Never
-SpaceAfterCStyleCast: false
-SpaceAfterTemplateKeyword: false
-SpacesInParentheses: false
-SpaceBeforeCpp11BracedList: false
-Cpp11BracedListStyle: true
-PointerAlignment: Right
-ReferenceAlignment: Right
-BinPackArguments: true
-BinPackParameters: true
-AllowAllArgumentsOnNextLine: true
-AllowAllParametersOfDeclarationOnNextLine: true
-BreakConstructorInitializers: BeforeComma
-PackConstructorInitializers: NextLine
+
+# Arguments and parameters — block indent, one per line when wrapping
+AlignAfterOpenBracket: BlockIndent
+BinPackArguments: false
+BinPackParameters: false
+
+# Alignment
+AlignConsecutiveAssignments: false
+AlignConsecutiveDeclarations: false
+AlignConsecutiveMacros: false
+AlignEscapedNewlines: Left
+AlignOperands: Align
+AlignTrailingComments: true
+
+# Pointer and reference alignment
+PointerAlignment: Left
+ReferenceAlignment: Left
+
+# Breaks
 BreakBeforeBinaryOperators: None
-BreakStringLiterals: false
-MaxEmptyLinesToKeep: 1
-KeepEmptyLinesAtTheStartOfBlocks: false
-SeparateDefinitionBlocks: Always
+BreakBeforeTernaryOperators: true
+BreakConstructorInitializers: BeforeColon
+BreakInheritanceList: BeforeColon
+BreakStringLiterals: true
+
+# Constructor initializers
+PackConstructorInitializers: CurrentLine
+ConstructorInitializerIndentWidth: 4
+
+# Spaces
+SpaceAfterCStyleCast: false
+SpaceAfterLogicalNot: false
+SpaceAfterTemplateKeyword: true
+SpaceBeforeAssignmentOperators: true
+SpaceBeforeCaseColon: false
+SpaceBeforeCpp11BracedList: false
+SpaceBeforeCtorInitializerColon: true
+SpaceBeforeInheritanceColon: true
+SpaceBeforeParens: ControlStatements
+SpaceBeforeRangeBasedForLoopColon: true
+SpaceBeforeSquareBrackets: false
+SpaceInEmptyBlock: false
+SpaceInEmptyParentheses: false
+SpacesInAngles: Never
+SpacesInCStyleCastParentheses: false
+SpacesInConditionalStatement: false
+SpacesInContainerLiterals: false
+SpacesInParentheses: false
+SpacesInSquareBrackets: false
+
+# Includes
 SortIncludes: CaseSensitive
-IncludeBlocks: Preserve
-ReflowComments: true
+IncludeBlocks: Regroup
+
+# Misc
+InsertBraces: true
+InsertNewlineAtEOF: true
+RemoveSemicolon: true
+EmptyLineBeforeAccessModifier: Always
+EmptyLineAfterAccessModifier: Never
+SeparateDefinitionBlocks: Always
+CompactNamespaces: false
 FixNamespaceComments: true
+QualifierAlignment: Left
+
+# C++ specific
+Standard: c++20
+Language: Cpp

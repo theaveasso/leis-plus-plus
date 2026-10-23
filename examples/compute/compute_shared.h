@@ -13,33 +13,29 @@ typedef float f32;
 #define MAX_PARTICLES 65536
 #define COMPUTE_GROUP_SIZE_X 64
 
-struct particle
-{
+struct particle {
     float2 Position;
     float2 Velocity;
     f32 Age;
     f32 Lifespan;
 };
 
-struct dispatch_args
-{
+struct dispatch_args {
     u32 X, Y, Z;
 };
 
-struct draw_args
-{
+struct draw_args {
     u32 VertexCount;
     u32 InstanceCount;
     u32 FirstVertex;
     u32 FirstInstance;
 };
 
-struct particle_root
-{
-    particle *ParticlePtr;
-    u32 *AliveListPtr;
-    dispatch_args *DispatchArgs;
-    draw_args *DrawArgs;
+struct particle_root {
+    particle* ParticlePtr;
+    u32* AliveListPtr;
+    dispatch_args* DispatchArgs;
+    draw_args* DrawArgs;
     u32 Count;
     f32 Dt;
     f32 Aspect;

@@ -2,10 +2,8 @@
 
 #include "leis/types.h"
 
-namespace leis
-{
-enum key : u8
-{
+namespace leis {
+enum key : u8 {
     KEY_A,
     KEY_B,
     KEY_C,
@@ -137,14 +135,12 @@ enum key : u8
     KEY_COUNT,
 };
 
-struct button
-{
+struct button {
     s32 HalfTransitionCount;
     bool EndedDown;
 };
 
-enum mouse_button : u8
-{
+enum mouse_button : u8 {
     MOUSE_BUTTON_LEFT,
     MOUSE_BUTTON_RIGHT,
     MOUSE_BUTTON_MIDDLE,
@@ -152,8 +148,7 @@ enum mouse_button : u8
     MOUSE_BUTTON_COUNT,
 };
 
-struct input
-{
+struct input {
     button Keys[key::KEY_COUNT];
     button Mouse[mouse_button::MOUSE_BUTTON_COUNT];
     f32 MouseX = 0.0f;
@@ -161,7 +156,11 @@ struct input
     f32 WheelY = 0.0f;
 };
 
-inline bool IsDown(button Button) { return Button.EndedDown; }
+inline bool IsDown(button Button) {
+    return Button.EndedDown;
+}
 
-inline bool WasPressed(button Button) { return Button.HalfTransitionCount > 1 || (Button.HalfTransitionCount == 1 && Button.EndedDown) ? 1 : 0; }
+inline bool WasPressed(button Button) {
+    return Button.HalfTransitionCount > 1 || (Button.HalfTransitionCount == 1 && Button.EndedDown) ? 1 : 0;
+}
 } // namespace leis

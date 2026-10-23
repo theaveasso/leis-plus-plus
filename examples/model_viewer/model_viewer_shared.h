@@ -7,23 +7,20 @@ typedef uint u32;
 typedef float f32;
 #endif
 
-struct frame_data
-{
+struct frame_data {
     float4x4 ViewProj;
     float4 LightDir;
     float3 CameraPosition;
 };
 
-struct vertex
-{
+struct vertex {
     float3 Position;
     float3 Normal;
     float2 TexCoord;
     float4 Color = float4(1.0f, 1.0f, 1.0f, 1.0f);
 };
 
-struct material
-{
+struct material {
     float4 BaseColorFactor = float4(1.0f, 1.0f, 1.0f, 1.0f);
     f32 MetallicFactor = 1.0f;
     f32 RoughnessFactor = 1.0f;
@@ -33,13 +30,12 @@ struct material
     float2 UVOffset = float2(0.0f, 0.0f);
 };
 
-struct draw_args
-{
+struct draw_args {
     float4x4 World;
-    vertex *Vertices;
-    u32 *Indices;
-    material *Materials;
-    frame_data *FrameData;
+    vertex* Vertices;
+    u32* Indices;
+    material* Materials;
+    frame_data* FrameData;
 };
 
 #if defined(__cplusplus)

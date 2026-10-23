@@ -13,18 +13,16 @@ using float4x4 = glm::mat4;
 typedef uint u32;
 #endif
 
-struct vertex
-{
+struct vertex {
     float3 Position;
     float3 Color;
     float2 UV;
 };
 
-struct cube_root
-{
+struct cube_root {
     float4x4 MVP;
-    vertex *VerticesPtr;
-    u32 *IndicesPtr;
+    vertex* VerticesPtr;
+    u32* IndicesPtr;
     u32 TextureIndex;
     u32 SamplerIndex;
 };
