@@ -5,13 +5,18 @@
     "cgltf",
     "glfw3",
     "glm",
+    {
+      "name": "imgui",
+      "features": [
+        "docking-experimental",
+        "glfw-binding",
+        "vulkan-binding"
+      ]
+    },
     "lua",
     "stb",
     "vk-bootstrap",
-    {
-      "name": "imgui",
-      "features": ["glfw-binding", "vulkan-binding", "docking-experimental" ]
-    }
+    "miniaudio"
   ],
   "overrides": [
     {

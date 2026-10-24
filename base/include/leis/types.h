@@ -34,6 +34,8 @@ using ::u32;
 using ::u64;
 using ::u8;
 using ::umm;
+
+inline constexpr u32 INVALID_HANDLE = ~0u;
 } // namespace leis
 
 #if defined(__cplusplus)
