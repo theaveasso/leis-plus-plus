@@ -3,8 +3,10 @@
   "dependencies": [
     "box2d",
     "cgltf",
+    "freetype",
     "glfw3",
     "glm",
+    "harfbuzz",
     {
       "name": "imgui",
       "features": [
