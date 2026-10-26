@@ -7,23 +7,5 @@
     "reveal": "always",
     "hide": "on_success",
     "allow_concurrent_runs": false
-  },
-  {
-     "label": "build & run holdout",
-     "command": "powershell",
-     "args": ["-NoProfile", "-ExecutionPolicy", "Bypass", "-Command",
-              "./build.ps1 -Preset debug; if ($LASTEXITCODE -eq 0) { Set-Location build/debug/bin; ./holdout.exe }"],
-     "cwd": "$ZED_WORKTREE_ROOT",
-     "reveal": "always",
-     "allow_concurrent_runs": false
-   },
-{
-   "label": "build holdout proto",
-   "command": "powershell",
-   "args": ["-NoProfile", "-ExecutionPolicy", "Bypass", "-Command",
-            "./build.ps1 -Target holdout_proto"],
-   "cwd": "$ZED_WORKTREE_ROOT",
-   "reveal": "always",
-   "allow_concurrent_runs": false
- }
+  }
 ]

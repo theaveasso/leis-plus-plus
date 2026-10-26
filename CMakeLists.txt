@@ -17,8 +17,6 @@ add_subdirectory(base)
 add_subdirectory(platform)
 add_subdirectory(leis)
 
-add_subdirectory(sandbox/holdout)
-
 if(LEIS_BUILD_EXAMPLES)
     add_subdirectory(examples)
 endif()
