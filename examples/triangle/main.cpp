@@ -52,6 +52,7 @@ int main() {
         const leis::rendering_desc RenderingDesc = {.Colors = {{.Clear = {0.1f, 0.1f, 0.12f, 1.0f}}}};
         leis::BeginRendering(Cmd, &RenderingDesc);
         leis::BindPSO(Cmd, Pipeline);
+        leis::SetCullMode(Cmd, leis::cull_mode::CULL_MODE_NONE);
         leis::Draw(Cmd, nullptr, 3);
         leis::EndRendering(Cmd);
         leis::EndCommands(Cmd);

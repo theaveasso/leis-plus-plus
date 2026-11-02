@@ -109,6 +109,7 @@ int main() {
             leis::rendering_desc PassDesc = {.Colors = {{.Clear = {0.1f, 0.4f, 0.7f, 1.0f}}}};
             leis::BeginRendering(Cmd, &PassDesc);
             leis::BindPSO(Cmd, App.GraphicsPSO);
+            leis::SetCullMode(Cmd, leis::cull_mode::CULL_MODE_NONE);
             leis::DrawIndirect(Cmd, Root, &App.Heap, DrawArgs.Gpu);
             leis::EndRendering(Cmd);
             leis::EndCommands(Cmd);

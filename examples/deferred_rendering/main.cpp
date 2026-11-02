@@ -212,6 +212,7 @@ int main() {
         float4x4 FarModel = glm::translate(float4x4(1.0f), float3(0.0f, -0.5f, -2.0f)) * glm::rotate(float4x4(1.0f), (f32)Time, Axis);
         float4x4 View = glm::lookAt(float3(0, 0, 5), float3(0, 0, 0), float3(0, 1, 0));
         float4x4 Proj = glm::perspective(glm::radians(60.0f), Aspect, 0.1f, 100.0f);
+        Proj[1][1] *= -1;
 
         Objects.Cpu[0] = {.MVP = Proj * View * NearModel, .Model = NearModel};
         Objects.Cpu[1] = {.MVP = Proj * View * FarModel, .Model = FarModel};
@@ -227,6 +228,7 @@ int main() {
         const leis::rendering_desc LightningPass = {};
         leis::BeginRendering(Cmd, &LightningPass);
         leis::BindPSO(Cmd, DeferredPipelines.LightingPipeline);
+        leis::SetCullMode(Cmd, leis::cull_mode::CULL_MODE_NONE);
         leis::Draw(Cmd, LightRoot, 3);
         leis::EndRendering(Cmd);
         leis::EndCommands(Cmd);

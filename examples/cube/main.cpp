@@ -150,12 +150,13 @@ int main() {
         leis::BindResourceDescriptorHeap(Cmd, ResourceHeap);
         leis::BindSamplerDescriptorHeap(Cmd, SamplerHeap);
 
-        int Width = 0, Height = 0;
-        leis::GetSwapchainExtent(Device, &Width, &Height);
-
         if (!leis::Acquire(Cmd)) {
             continue;
         }
+
+        int Width = 0, Height = 0;
+        leis::GetSwapchainExtent(Device, &Width, &Height);
+
         if (!Depth || DepthWidth != Width || DepthHeight != Height) {
             leis::WaitIdle(Device);
             leis::DestroyTexture(Depth);
@@ -175,6 +176,7 @@ int main() {
         float4x4 FarModel = glm::translate(float4x4(1.0f), float3(0.0f, -0.5f, -2.0f)) * glm::rotate(float4x4(1.0f), (f32)Time, Axis);
         float4x4 View = glm::lookAt(float3(0, 0, 5), float3(0, 0, 0), float3(0, 1, 0));
         float4x4 Proj = glm::perspective(glm::radians(60.0f), Aspect, 0.1f, 100.0f);
+        Proj[1][1] *= -1;
 
         NearCube.MVP = Proj * View * NearModel;
         FarCube.MVP = Proj * View * FarModel;

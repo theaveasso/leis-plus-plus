@@ -1136,7 +1136,7 @@ pso* CreateComputePSO(device* Device, const compute_pso_desc* Desc) {
         .mappingCount = (u32)std::size(Device->HeapMappings),
         .pMappings = Device->HeapMappings,
     };
-    const VkShaderCreateFlagsEXT Flags = VK_SHADER_CREATE_LINK_STAGE_BIT_EXT | VK_SHADER_CREATE_DESCRIPTOR_HEAP_BIT_EXT;
+    const VkShaderCreateFlagsEXT Flags = VK_SHADER_CREATE_DESCRIPTOR_HEAP_BIT_EXT;
 
     const VkShaderCreateInfoEXT Infos[2] = {
         {
